@@ -48,7 +48,7 @@ const outcomeLabel = (o: Outcome | null) =>
   o === 'in' ? '<span class="ok">В полі</span>' : o === 'out' ? '<span class="bad">Аут</span>' : o === 'net' ? '<span class="warn">Сітка</span>' : '—';
 
 const SPEEDS = [1, 0.5, 0.25, 0.1];
-const HAND_LABEL: Record<LabHand, string> = { auto: 'авто', fh: 'forehand', bh: 'backhand' };
+const HAND_LABEL: Record<LabHand, string> = { auto: 'авто', fh: 'forehand', rth: 'через голову', bh: 'backhand' };
 const VERDICT: Record<string, string> = {
   returned: '<span class="ok">AI відбив</span>',
   body: '<span class="warn">Влучання в тіло</span>',
@@ -388,7 +388,7 @@ export class ShotLab implements Mode {
         this.onChange();
         return true;
       case 'KeyF':
-        this.hand = this.hand === 'auto' ? 'fh' : this.hand === 'fh' ? 'bh' : 'auto';
+        this.hand = this.hand === 'auto' ? 'fh' : this.hand === 'fh' ? 'rth' : this.hand === 'rth' ? 'bh' : 'auto';
         this.onChange();
         return true;
       case 'KeyB':
@@ -455,7 +455,7 @@ export class ShotLab implements Mode {
       </div>
       <dl class="stats">
         <dt>Seed</dt><dd>${r ? r.opts.seed : '—'}</dd>
-        <dt>Удар</dt><dd>${r ? `${SHOT_NAMES[r.shot]} · ${r.forehand ? 'forehand' : 'backhand'}` : '—'}</dd>
+        <dt>Удар</dt><dd>${r ? `${SHOT_NAMES[r.shot]} · ${r.forehand ? 'forehand' : r.contact.z >= 2 && !r.trueBackhand ? 'через голову' : 'backhand'}` : '—'}</dd>
         <dt>Подача робота</dt><dd>${feedSpeed ? kmh(Math.hypot(feedSpeed.x, feedSpeed.y, feedSpeed.z)) : '—'}${r?.feedSlowed ? ' <span class="warn">(сповільнена)</span>' : ''}</dd>
         <dt>Висота контакту</dt><dd>${fmt(r?.contact.z, 2, ' м')}</dd>
         <dt>Плече→волан</dt><dd class="${gap !== null && gap > ARM_AND_RACKET + 0.02 ? 'bad' : ''}">${fmt(gap, 2, ' м')} / ${ARM_AND_RACKET.toFixed(2)}</dd>

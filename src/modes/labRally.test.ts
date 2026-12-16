@@ -5,11 +5,11 @@ import { SWING } from '../sim/swing';
 import { type LabHand, buildLabRally } from './labRally';
 import { ARM_AND_RACKET, shoulderToContact } from './labPlayback';
 
-const SEEDS = [1, 2, 3, 4, 5, 6];
+const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
 
 describe.each(SHOT_PRESETS.map((p) => [p.id, p] as const))('lab rally: %s', (_, preset) => {
   it.each(SEEDS)('seed %i: player arrives, swings into the contact frame and recovers', (seed) => {
-    const hand: LabHand = seed % 3 === 0 ? 'bh' : seed % 3 === 1 ? 'fh' : 'auto';
+    const hand: LabHand = (['auto', 'fh', 'rth', 'bh'] as const)[seed % 4];
     const r = buildLabRally({ seed, preset, hand, contact: null, target: null, scenario: 'shot' });
     const at = r.frames[r.contactStep];
     const where = `${preset.id} seed ${seed}`;
@@ -44,6 +44,16 @@ describe.each(SHOT_PRESETS.map((p) => [p.id, p] as const))('lab rally: %s', (_, 
     expect(again.contact, where).toEqual(r.contact);
     expect(again.frames.length, where).toBe(r.frames.length);
   });
+});
+
+it('backhand rear corner: back to the net is planned for deep overhead backhands', () => {
+  const preset = SHOT_PRESETS.find((p) => p.id === 'clear-def')!;
+  for (const seed of SEEDS) {
+    const r = buildLabRally({ seed, preset, hand: 'bh', contact: null, target: null, scenario: 'shot' });
+    expect(r.trueBackhand, `seed ${seed}`).toBe(Math.abs(r.contact.y) >= 4.5);
+    const rth = buildLabRally({ seed, preset, hand: 'rth', contact: null, target: null, scenario: 'shot' });
+    expect(rth.trueBackhand).toBe(false);
+  }
 });
 
 it('fixed contact point and target are respected', () => {

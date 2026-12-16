@@ -17,7 +17,8 @@ import { World } from '../sim/world';
  * Увесь розіграш рахується наперед кадрами по SIM_DT, тож його можна сповільнювати, ставити на паузу й повторювати.
  */
 
-export type LabHand = 'auto' | 'fh' | 'bh';
+/** Бік удару: форхенд, «через голову» (над головою зліва, боком) або справжній бекхенд. */
+export type LabHand = 'auto' | 'fh' | 'rth' | 'bh';
 export type LabScenario = 'shot' | 'body';
 
 export interface LabOptions {
@@ -61,6 +62,8 @@ export interface LabRally {
   shot: ShotType;
   family: ShotFamily;
   forehand: boolean;
+  /** Бекхенд над головою спиною до сітки (а не «через голову»). */
+  trueBackhand: boolean;
   target: { x: number; y: number };
   /** Швидкість вильоту після удару, м/с. */
   outSpeed: number;
@@ -155,10 +158,11 @@ const LUNGE_LEAD = 0.2;
 const lerpR = (r: () => number, [a, b]: [number, number]) => a + (b - a) * r();
 
 /** Де має стояти тіло відносно точки контакту (м): праворуч і вперед від гравця. */
-function bodyOffset(spec: LabSpec, forehand: boolean, contactZ: number): { right: number; fwd: number } {
+function bodyOffset(spec: LabSpec, forehand: boolean, contactZ: number, trueBackhand: boolean): { right: number; fwd: number } {
   const hand = forehand ? 1 : -1;
   if (spec.final === 'lunge') return { right: 0.25 * hand, fwd: 0.7 };
-  if (contactZ >= 2.0) return forehand ? { right: 0.22, fwd: 0.32 } : { right: -0.3, fwd: 0.25 };
+  // Справжній бекхенд: волан далеко ліворуч, біля правого плеча гравця, що стоїть спиною до сітки.
+  if (contactZ >= 2.0) return forehand ? { right: 0.22, fwd: 0.32 } : trueBackhand ? { right: -0.5, fwd: 0.1 } : { right: -0.3, fwd: 0.25 };
   return { right: 0.5 * hand, fwd: 0.55 };
 }
 
@@ -342,10 +346,14 @@ function pickTarget(spec: LabSpec, r: () => number, opts: LabOptions, rightCourt
 export function buildLabRally(opts: LabOptions): LabRally {
   const spec = LAB_SPECS[opts.preset.id];
   const r = labRandom(opts.seed * 7919 + 17);
-  const forehand = opts.hand === 'fh' ? true : opts.hand === 'bh' ? false : r() < 0.5;
+  const forehand = opts.hand === 'fh' ? true : opts.hand === 'bh' || opts.hand === 'rth' ? false : r() < 0.5;
+  // В «авто» бекхенд над головою чергується: непарний seed — справжній бекхенд, парний — через голову.
+  // Лише з землі над головою в задній зоні (від 4.6 м); інакше — через голову.
+  const backhandWanted = !forehand && (opts.hand === 'bh' || (opts.hand === 'auto' && opts.seed % 2 === 1));
   let feedSlowed = false;
 
   let plan: Plan;
+  let trueBackhand = false;
   let robot: Vec3 | null = null;
   let feed: FeedSolution | null = null;
   let feedStep = 0;
@@ -366,6 +374,7 @@ export function buildLabRally(opts: LabOptions): LabRally {
     const hz = lerpR(r, spec.height);
     const cxy = opts.contact ?? { x: (r() * 2 - 1) * (COURT.singlesHalfWidth - 0.5), y: SIDE * lerpR(r, spec.depth) };
     const contactAim = v3(cxy.x, cxy.y, hz);
+    trueBackhand = backhandWanted && spec.final === 'none' && hz >= 2.0 && Math.abs(cxy.y) >= 4.6;
     robot = v3((r() * 2 - 1) * 1.5, -SIDE * lerpR(r, spec.robotDepth), spec.robotZ);
     const v0 = lerpR(r, spec.feed.range);
     // Спершу випадкове значення, далі — повільніші подачі (гравець не встигає), і лише потім швидші
@@ -383,7 +392,7 @@ export function buildLabRally(opts: LabOptions): LabRally {
       if (!f) continue;
       const contact = clone(f.samples[f.k]);
       const contactStep = feedStep + f.k;
-      const off = bodyOffset(spec, forehand, contact.z);
+      const off = bodyOffset(spec, forehand, contact.z, trueBackhand);
       // Праворуч для P1 — +x, уперед (до сітки) — −y.
       const desired = { x: contact.x - SIDE * off.right, y: contact.y + SIDE * off.fwd };
       const pl: Plan = {
@@ -514,6 +523,7 @@ export function buildLabRally(opts: LabOptions): LabRally {
     shot: spec.shot,
     family: spec.family,
     forehand: plan.forehand,
+    trueBackhand: trueBackhand && !plan.serving,
     target,
     outSpeed: out.speed,
     feedSlowed,
