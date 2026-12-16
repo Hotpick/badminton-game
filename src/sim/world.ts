@@ -1,6 +1,6 @@
 import { PlayerInput, emptyInput } from '../input/types';
 import { SIM_DT, inSinglesCourt } from './constants';
-import { Assist, PLAYER, PlayerState, Side, createPlayer, inReach, requestSplit, stepPlayer } from './player';
+import { Assist, PLAYER, PlayerState, Side, createPlayer, inReach, requestSplit, startLunge, stepPlayer } from './player';
 import type { Box } from './rules';
 import {
   ContactContext,
@@ -16,7 +16,7 @@ import {
   strokeFor,
 } from './shots';
 import { ShuttleState, createShuttle, launchShuttle, stepShuttle } from './shuttle';
-import { stepSwing } from './swing';
+import { SWING, stepSwing } from './swing';
 import { predictFlight } from './trajectory';
 import { Vec3, clone } from './vec3';
 
@@ -241,8 +241,10 @@ export class World {
   private stepPlayerSwing(i: 0 | 1, input: PlayerInput): void {
     const p = this.players[i];
     const before = p.swing;
+    const phaseBefore = p.swing?.phase;
     const r = stepSwing(p.swing, input, this.time);
     p.swing = r.swing;
+    if (phaseBefore === 'charge' && p.swing?.phase === 'swing') this.autoLunge(i);
     if (r.event === 'start' && p.swing) {
       this.updateStroke(i);
       this.events.push({ type: 'swing', side: p.side });
@@ -255,6 +257,45 @@ export class World {
       if (this.assist[i].autoTiming && ideal !== null && ideal - 0.02 > this.time) p.swing.swingAt = ideal - 0.02;
     }
     if (r.event === 'whiff' && before) this.events.push({ type: 'whiff', side: p.side });
+  }
+
+  /**
+   * Авто-випад: замах почався, а волан у вікні контакту стоячи не дістати — але дістати випадом.
+   * Тоді кнопка удару сама робить випад до волана (як «running shot» в іграх і «racket first» у спорті:
+   * рука вже витягнута, нога стає в момент удару). Ціна — баланс і відновлення випаду.
+   */
+  private autoLunge(i: 0 | 1): void {
+    const p = this.players[i];
+    const sw = p.swing;
+    if (!sw || this.server !== null || this.confine[i]) return;
+    if (p.mode !== 'ground' && p.mode !== 'recover') return;
+    if (this.shuttle.phase !== 'flight' || this.lastHitter === p.side) return;
+    const horizon = SWING.windowEnd + (sw.deception ? SWING.deceptionDelay : 0) + SIM_DT;
+    const win = this.futurePath().filter((c) => c.t <= this.time + horizon && c.pos.y * p.side > 0);
+    if (!win.length || win.some((c) => inReach(p, c.pos))) return;
+    // Напрямки — на точки вікна, вищі першими (брати волан якомога вище).
+    const targets = [...win].sort((a, b) => b.pos.z - a.pos.z);
+    for (let k = 0; k < targets.length; k += 3) {
+      const dx = targets[k].pos.x - p.pos.x;
+      const dy = targets[k].pos.y - p.pos.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 1e-6 || -p.side * dy < -0.3 * d) continue; // назад не випадають
+      const dir = { x: dx / d, y: dy / d };
+      const ghost = structuredClone(p);
+      ghost.swing = null;
+      startLunge(ghost, dir);
+      let t = this.time;
+      for (const c of win) {
+        while (t < c.t - 1e-9) {
+          stepPlayer(ghost, emptyInput(), this.assist[i]);
+          t += SIM_DT;
+        }
+        if (inReach(ghost, c.pos)) {
+          startLunge(p, dir);
+          return;
+        }
+      }
+    }
   }
 
   /** Тип замаху з прогнозу: на якій висоті волан пройде через зону досяжності. */

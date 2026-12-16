@@ -141,6 +141,16 @@ export function requestSplit(p: PlayerState): boolean {
   return true;
 }
 
+/** Випад у напрямку `dir` (одиничний вектор). Кнопкою Shift/LT або автоматично з кнопки удару. */
+export function startLunge(p: PlayerState, dir: { x: number; y: number }): void {
+  p.lungeDir = dir;
+  const along = p.vel.x * dir.x + p.vel.y * dir.y;
+  const speed = Math.max(along, 0) * 0.5 + PLAYER.lungeSpeed;
+  p.vel = { x: dir.x * speed, y: dir.y * speed };
+  p.balance = Math.max(0, p.balance - 0.35);
+  setMode(p, 'lunge', PLAYER.lungeTime);
+}
+
 /**
  * Кнопка «вибуховий рух» контекстна:
  * рух уперед або вбік → випад, стоїш чи рухаєшся назад → стрибок (scissor/jump smash).
@@ -150,13 +160,7 @@ function explosive(p: PlayerState, input: PlayerInput): void {
   const mag = Math.hypot(m.x, m.y);
   const r = relative(p, mag > 0 ? { x: m.x / mag, y: m.y / mag } : { x: 0, y: 0 });
   if (mag > 0.5 && r.fwd > -0.3) {
-    const dir = { x: m.x / mag, y: m.y / mag };
-    p.lungeDir = dir;
-    const along = p.vel.x * dir.x + p.vel.y * dir.y;
-    const speed = Math.max(along, 0) * 0.5 + PLAYER.lungeSpeed;
-    p.vel = { x: dir.x * speed, y: dir.y * speed };
-    p.balance = Math.max(0, p.balance - 0.35);
-    setMode(p, 'lunge', PLAYER.lungeTime);
+    startLunge(p, { x: m.x / mag, y: m.y / mag });
   } else {
     p.vz = PLAYER.jumpVz;
     p.vel = { x: p.vel.x * 0.9, y: p.vel.y * 0.9 };

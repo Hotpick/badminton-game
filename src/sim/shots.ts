@@ -275,6 +275,9 @@ export function gradeTiming(errorS: number): { grade: TimingGrade; factor: numbe
  * Наскільки точка контакту незручна для тіла (0 — ідеально, 1 — на краю досяжності / за спиною).
  * Над головою ідеально ближче до тіла, збоку — на витягнутій руці.
  */
+/** Нижче цієї висоти контакту (над стопами) — штраф позиції, м. */
+const LOW_COMFORT = 0.6;
+
 export function positionError(side: Side, body: { x: number; y: number }, bodyZ: number, contact: Vec3): number {
   const dx = contact.x - body.x;
   const dy = contact.y - body.y;
@@ -284,6 +287,9 @@ export function positionError(side: Side, body: { x: number; y: number }, bodyZ:
   // За спиною (далі від сітки, ніж тіло) — незручно.
   const forward = -side * dy;
   if (forward < -0.25) err = Math.min(1, err + 0.4);
+  // Низько (нижче колін) — незручно: брати волан якомога раніше й вище.
+  const h = contact.z - bodyZ;
+  if (h < LOW_COMFORT) err = Math.min(1, err + (0.35 * (LOW_COMFORT - h)) / LOW_COMFORT);
   return err;
 }
 

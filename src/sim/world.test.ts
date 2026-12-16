@@ -4,7 +4,7 @@ import { SIM_DT } from './constants';
 import { gradeSplit } from './player';
 import { serviceBox } from './rules';
 import { AI_LEVELS, AiPlayer } from '../ai/aiPlayer';
-import { solveAngleForSpeed } from './trajectory';
+import { solveAngleForSpeed, solveForApex } from './trajectory';
 import { v3 } from './vec3';
 import { World } from './world';
 
@@ -23,6 +23,35 @@ describe('world', () => {
       events.push(...w.drainEvents());
     }
     expect(events.some((e) => e.type === 'body' && e.side === 1)).toBe(true);
+  });
+
+  it('hit button lunges by itself for a low shuttle just out of standing reach', () => {
+    for (const autoLunge of [true, false]) {
+      const w = new World();
+      const me = w.players[0];
+      me.pos = { x: 0, y: 3.6 };
+      // Дроп, що падає приблизно за 1.9 м перед гравцем: стоячи (1.35 м) не дістати.
+      const from = v3(0, -3, 2.5);
+      const sol = solveForApex(from, { x: 0, y: 1.6 }, 3.2)!;
+      w.launch(from, sol.vel, -1);
+      let pressed = false;
+      let contact = false;
+      for (let t = 0; t < 3 && !contact; t += SIM_DT) {
+        const s = w.shuttle.pos;
+        const press = !pressed && s.y > 0 && s.z < 0.9;
+        if (press) pressed = true;
+        const input = press ? { ...emptyInput(), shot: { ...emptyInput().shot, soft: true }, shotPressed: 'soft' as const } : emptyInput();
+        if (!autoLunge && me.mode === 'lunge') me.mode = 'ground';
+        w.step([input, null]);
+        if (!autoLunge && me.mode === 'lunge') {
+          me.mode = 'ground';
+          me.vel = { x: 0, y: 0 };
+        }
+        contact = w.drainEvents().some((e) => e.type === 'contact' && e.side === 1);
+      }
+      expect(pressed).toBe(true);
+      expect(contact).toBe(autoLunge);
+    }
   });
 
   it('freezes a player in the service court before the serve', () => {

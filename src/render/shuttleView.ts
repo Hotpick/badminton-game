@@ -7,7 +7,15 @@ import { COLORS, groundCircle, pxPerMeter, toScreen } from './view';
  * Корок попереду, віяло пір'я — проти напрямку руху; розмір залежить від відстані до камери
  * (трохи перебільшений, щоб волан читався в pixel art). Швидкі удари лишають короткий слід.
  * Тінь і волан — окремі контейнери: тінь завжди під усім (на підлозі), волан сортується за глибиною.
+ * Пунктир позаду волана — траєкторія поточного польоту від останнього удару (світові точки,
+ * проєктуються щокадру, тож не «їдуть» разом із камерою).
  */
+
+/** Відстань між крапками пунктиру, м. */
+const PATH_STEP = 0.3;
+/** Стрибок швидкості за кадр, що вважаємо ударом (новий політ — новий пунктир), м/с. */
+const HIT_DV = 4;
+const PATH_MAX = 160;
 
 /** Перебільшення розміру волана для читабельності. */
 const SIZE = 1.8;
@@ -20,7 +28,10 @@ const snap = (n: number) => Math.round(n * 2) / 2;
 export class ShuttleView {
   readonly shadow = new Graphics();
   readonly body = new Graphics();
+  readonly path = new Graphics();
   readonly container = new Container();
+  private pathPts: Vec3[] = [];
+  private lastVel: Vec3 | null = null;
   private trail: { x: number; y: number; t: number }[] = [];
   private time = 0;
   private lastZ = 0;
@@ -28,7 +39,7 @@ export class ShuttleView {
   private puff: { x: number; y: number; t: number } | null = null;
 
   constructor() {
-    this.container.addChild(this.body);
+    this.container.addChild(this.path, this.body);
   }
 
   update(pos: Vec3, vel: Vec3, visible: boolean): void {
@@ -40,6 +51,7 @@ export class ShuttleView {
 
     this.shadow.clear();
     this.body.clear();
+    this.path.clear();
     this.container.visible = visible;
     this.shadow.visible = true;
 
@@ -61,8 +73,11 @@ export class ShuttleView {
 
     if (!visible) {
       this.trail = [];
+      this.pathPts = [];
+      this.lastVel = null;
       return;
     }
+    this.drawPath(pos, vel);
 
     // Тінь: еліпс на підлозі, менший і блідіший, коли волан високо.
     const shadowR = Math.max(0.03, 0.055 - pos.z * 0.002) * SIZE;
@@ -129,5 +144,24 @@ export class ShuttleView {
     // Корок.
     this.body.circle(s.x, s.y, cork).fill(COLORS.cork);
     this.body.circle(s.x - cork * 0.3, s.y - cork * 0.3, cork * 0.45).fill({ color: 0xffffff, alpha: 0.6 });
+  }
+
+  /** Пунктир траєкторії: крапка кожні PATH_STEP м, старіші блідіші; скидається на ударі. */
+  private drawPath(pos: Vec3, vel: Vec3): void {
+    const lv = this.lastVel;
+    if (lv && Math.hypot(vel.x - lv.x, vel.y - lv.y, vel.z - lv.z) > HIT_DV) this.pathPts = [];
+    this.lastVel = { x: vel.x, y: vel.y, z: vel.z };
+    const last = this.pathPts[this.pathPts.length - 1];
+    if (pos.z > 0.001 && (!last || Math.hypot(pos.x - last.x, pos.y - last.y, pos.z - last.z) >= PATH_STEP)) {
+      this.pathPts.push({ x: pos.x, y: pos.y, z: pos.z });
+      if (this.pathPts.length > PATH_MAX) this.pathPts.shift();
+    }
+    const n = this.pathPts.length;
+    for (let i = 0; i < n; i++) {
+      const p = this.pathPts[i];
+      const sp = toScreen(p.x, p.y, p.z);
+      const a = 0.25 + 0.5 * ((i + 1) / n);
+      this.path.rect(snap(sp.x) - 0.5, snap(sp.y) - 0.5, 1, 1).fill({ color: 0xffffff, alpha: a });
+    }
   }
 }
