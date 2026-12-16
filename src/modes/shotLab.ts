@@ -7,6 +7,7 @@ import { Vec3, lerp, v3 } from '../sim/vec3';
 import { createNet } from '../render/court';
 import { ShuttleView } from '../render/shuttleView';
 import { COLORS, toScreen } from '../render/view';
+import { Mode, fmt } from './mode';
 
 type Outcome = 'in' | 'out' | 'net';
 
@@ -37,11 +38,16 @@ function outcomeOf(p: { landing: Vec3 | null; hitNet: boolean }): Outcome | null
   return p.landing.y < 0 && inSinglesCourt(p.landing.x, p.landing.y) ? 'in' : 'out';
 }
 
+const kmh = (mps: number) => mps * 3.6;
+const outcomeLabel = (o: Outcome | null) =>
+  o === 'in' ? '<span class="ok">В полі</span>' : o === 'out' ? '<span class="bad">Аут</span>' : o === 'net' ? '<span class="warn">Сітка</span>' : '—';
+
 /**
  * Пісочниця етапу 1: вибір еталонного удару, точка удару й ціль мишкою,
  * прогноз траєкторії, живий політ, статистика.
  */
-export class Sandbox {
+export class ShotLab implements Mode {
+  readonly title = 'Лабораторія ударів';
   readonly layer = new Container();
   readonly shuttle: ShuttleState = createShuttle();
 
@@ -207,5 +213,86 @@ export class Sandbox {
       g.circle(Math.round(ls.x), Math.round(ls.y), 3).stroke({ color, width: 1, pixelLine: true });
     }
   }
-}
 
+  private dragging: 'target' | 'from' | null = null;
+
+  onPointer(kind: 'down' | 'move' | 'up', g: { x: number; y: number }, e: PointerEvent): void {
+    if (kind === 'down') this.dragging = e.button === 2 || e.shiftKey ? 'from' : 'target';
+    if (kind === 'up') {
+      this.dragging = null;
+      return;
+    }
+    if (this.dragging === 'target') this.setTarget(g.x, g.y);
+    else if (this.dragging === 'from') this.setFrom(g.x, g.y);
+  }
+
+  onKey(e: KeyboardEvent): boolean {
+    const preset = SHOT_PRESETS.find((p) => p.key === e.key);
+    if (preset) {
+      this.selectPreset(preset);
+      this.launch();
+      return true;
+    }
+    switch (e.code) {
+      case 'Space':
+      case 'Enter':
+        this.launch();
+        return true;
+      case 'BracketLeft':
+        this.nudgeContactHeight(-0.1);
+        return true;
+      case 'BracketRight':
+        this.nudgeContactHeight(0.1);
+        return true;
+      case 'KeyH':
+        this.showPrediction = !this.showPrediction;
+        this.onChange();
+        return true;
+    }
+    return false;
+  }
+
+  panelHtml(): string {
+    const s = this.stats;
+    const unreachable = s && s.error > 0.1;
+    return `
+      <h2>Удари</h2>
+      <div class="shots">
+        ${SHOT_PRESETS.map(
+          (p) => `<button data-id="${p.id}" class="${p.id === this.preset.id ? 'active' : ''}"><kbd>${p.key}</kbd>${p.name}</button>`,
+        ).join('')}
+      </div>
+      <h2>Прогноз</h2>
+      <dl class="stats">
+        <dt>Початкова швидкість</dt><dd>${s ? `${fmt(kmh(s.speed), 0)} км/год` : '—'}</dd>
+        <dt>Кут вильоту</dt><dd>${fmt(s?.elevationDeg, 1, '°')}</dd>
+        <dt>Висота контакту</dt><dd>${fmt(this.from.z, 2, ' м')}</dd>
+        <dt>Апекс</dt><dd>${fmt(s?.apexZ, 2, ' м')}</dd>
+        <dt>Час польоту</dt><dd>${fmt(s?.flightTime, 2, ' с')}</dd>
+        <dt>Запас над сіткою</dt><dd>${fmt(s?.netClearance, 2, ' м')}</dd>
+        <dt>Швидкість над сіткою</dt><dd>${s?.speedAtNet ? `${fmt(kmh(s.speedAtNet), 0)} км/год` : '—'}</dd>
+        <dt>Швидкість при падінні</dt><dd>${s?.speedAtLanding ? `${fmt(kmh(s.speedAtLanding), 0)} км/год` : '—'}</dd>
+        <dt>Результат</dt><dd>${outcomeLabel(s?.outcome ?? null)}</dd>
+        ${unreachable ? `<dt class="warn">Ціль недосяжна</dt><dd class="warn">±${fmt(s!.error, 2, ' м')}</dd>` : ''}
+        <dt>Останній політ</dt><dd>${outcomeLabel(this.liveOutcome)}</dd>
+      </dl>
+      <h2>Керування</h2>
+      <ul class="keys">
+        <li><kbd>1</kbd>…<kbd>-</kbd> вибрати удар і запустити</li>
+        <li><kbd>Space</kbd> повторити удар</li>
+        <li>ЛКМ / тягнути — ціль</li>
+        <li>Shift+ЛКМ або ПКМ — точка удару</li>
+        <li><kbd>[</kbd> <kbd>]</kbd> висота контакту</li>
+        <li><kbd>H</kbd> прогноз траєкторії ${this.showPrediction ? '' : '<span class="warn">(вимк.)</span>'}</li>
+      </ul>`;
+  }
+
+  bindPanel(panel: HTMLElement): void {
+    panel.querySelectorAll<HTMLButtonElement>('.shots button').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.selectPreset(SHOT_PRESETS.find((p) => p.id === b.dataset.id)!);
+        this.launch();
+      }),
+    );
+  }
+}

@@ -1,0 +1,134 @@
+import { describe, expect, it } from 'vitest';
+import { PlayerInput, emptyInput } from '../input/types';
+import { SIM_DT } from './constants';
+import { PLAYER, PlayerState, createPlayer, gradeSplit, inReach, stepPlayer } from './player';
+import { v3 } from './vec3';
+
+const noAssist = { autoReturn: false };
+const hold = (x: number, y: number): PlayerInput => ({ ...emptyInput(), move: { x, y } });
+
+function run(p: PlayerState, input: PlayerInput | ((t: number) => PlayerInput), seconds: number) {
+  const n = Math.round(seconds / SIM_DT);
+  for (let i = 0; i < n; i++) stepPlayer(p, typeof input === 'function' ? input(i * SIM_DT) : input, noAssist);
+}
+
+/** Час, за який гравець пробігає `dist` метрів у напрямку (x, y). */
+function timeToCover(p: PlayerState, x: number, y: number, dist: number): number {
+  const start = { ...p.pos };
+  let t = 0;
+  while (Math.hypot(p.pos.x - start.x, p.pos.y - start.y) < dist && t < 5) {
+    stepPlayer(p, hold(x, y), noAssist);
+    t += SIM_DT;
+  }
+  return t;
+}
+
+describe('player movement', () => {
+  it('runs forward faster than backwards (P1 forward = up the screen)', () => {
+    const a = createPlayer(1);
+    a.pos.y = 6.5;
+    run(a, hold(0, -1), 1);
+    const b = createPlayer(1);
+    b.pos.y = 1;
+    run(b, hold(0, 1), 1);
+    expect(Math.abs(a.vel.y)).toBeCloseTo(PLAYER.speedForward, 1);
+    expect(Math.abs(b.vel.y)).toBeCloseTo(PLAYER.speedBack, 1);
+  });
+
+  it('P2 forward is down the screen', () => {
+    const p = createPlayer(-1);
+    p.pos.y = -6.5;
+    run(p, hold(0, 1), 1);
+    expect(p.vel.y).toBeCloseTo(PLAYER.speedForward, 1);
+  });
+
+  it('has inertia: does not stop instantly', () => {
+    const p = createPlayer(1);
+    run(p, hold(1, 0), 1);
+    stepPlayer(p, emptyInput(), noAssist);
+    expect(Math.abs(p.vel.x)).toBeGreaterThan(3);
+    run(p, emptyInput(), 0.4);
+    expect(Math.abs(p.vel.x)).toBeLessThan(0.01);
+  });
+
+  it('cannot cross the net or leave the playing area', () => {
+    const p = createPlayer(1);
+    run(p, hold(0, -1), 3);
+    expect(p.pos.y).toBeGreaterThanOrEqual(PLAYER.netGap - 1e-9);
+    run(p, hold(1, 0), 3);
+    expect(p.pos.x).toBeLessThanOrEqual(3.05 + PLAYER.outOfCourt + 1e-9);
+  });
+});
+
+describe('split-step', () => {
+  it('is a short hop (~0.2 s) and makes the first 1.5 m faster', () => {
+    const plain = createPlayer(1);
+    const tPlain = timeToCover(plain, 1, 0, 1.5);
+
+    const s = createPlayer(1);
+    stepPlayer(s, { ...emptyInput(), splitPressed: true }, noAssist);
+    let air = SIM_DT;
+    while (s.mode === 'split') {
+      stepPlayer(s, emptyInput(), noAssist);
+      air += SIM_DT;
+    }
+    expect(air).toBeGreaterThan(0.17);
+    expect(air).toBeLessThan(0.24);
+    const tSplit = timeToCover(s, 1, 0, 1.5);
+    expect(tSplit).toBeLessThan(tPlain - 0.08);
+  });
+
+  it('grades timing against the opponent hit', () => {
+    expect(gradeSplit(10.02, 10)).toBe('perfect');
+    expect(gradeSplit(9.88, 10)).toBe('good');
+    expect(gradeSplit(9.7, 10)).toBe('early');
+    expect(gradeSplit(10.25, 10)).toBe('late');
+    expect(gradeSplit(null, 10)).toBe('none');
+  });
+});
+
+describe('explosive moves', () => {
+  it('moving forward + explosive = lunge that extends reach, then a recovery', () => {
+    const p = createPlayer(1);
+    p.pos = { x: 0, y: 2.5 };
+    const far = v3(0, 0.9, 0.5);
+    expect(inReach(p, far)).toBe(false);
+    stepPlayer(p, { ...hold(0, -1), explosivePressed: true }, noAssist);
+    expect(p.mode).toBe('lunge');
+    let reached = false;
+    for (let t = 0; t < 0.4; t += SIM_DT) {
+      stepPlayer(p, hold(0, -1), noAssist);
+      reached ||= inReach(p, far);
+    }
+    expect(reached).toBe(true);
+    expect(p.mode).toBe('recover');
+    expect(p.balance).toBeLessThan(1);
+  });
+
+  it('standing + explosive = jump of ~0.45 m that raises overhead reach', () => {
+    const p = createPlayer(1);
+    const high = v3(0, p.pos.y, 3.1);
+    expect(inReach(p, high)).toBe(false);
+    stepPlayer(p, { ...emptyInput(), explosivePressed: true }, noAssist);
+    expect(p.mode).toBe('jump');
+    let maxZ = 0;
+    let reached = false;
+    while (p.mode === 'jump') {
+      stepPlayer(p, emptyInput(), noAssist);
+      maxZ = Math.max(maxZ, p.z);
+      reached ||= inReach(p, high);
+    }
+    expect(maxZ).toBeGreaterThan(0.4);
+    expect(maxZ).toBeLessThan(0.5);
+    expect(reached).toBe(true);
+  });
+});
+
+describe('assist', () => {
+  it('auto-return drifts back to base when idle', () => {
+    const p = createPlayer(1);
+    p.pos = { x: 2, y: 1 };
+    for (let t = 0; t < 3; t += SIM_DT) stepPlayer(p, emptyInput(), { autoReturn: true });
+    expect(Math.hypot(p.pos.x, p.pos.y - PLAYER.baseDepth)).toBeLessThan(0.2);
+  });
+});
