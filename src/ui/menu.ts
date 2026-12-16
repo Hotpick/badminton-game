@@ -1,8 +1,9 @@
+import { AI_LEVELS, AiLevelId } from '../ai/aiPlayer';
 import { SCORING, ScoringSystem } from '../sim/rules';
 import { PlayerSettings, Settings, loadSettings, saveSettings } from './settings';
 
 export type MenuChoice =
-  | { kind: 'match-bot'; system: ScoringSystem }
+  | { kind: 'match-ai'; system: ScoringSystem; level: AiLevelId }
   | { kind: 'match-2p'; system: ScoringSystem; pads: number[] }
   | { kind: 'hit-drill' }
   | { kind: 'shot-lab' };
@@ -18,6 +19,7 @@ export function connectedPads(): number[] {
 export class Menu {
   private readonly el: HTMLDivElement;
   private system: ScoringSystem = SCORING['3x15'];
+  private aiLevel: AiLevelId = 'medium';
   private index = 0;
   private view: 'main' | 'settings' = 'main';
   readonly settings: Settings = loadSettings();
@@ -85,7 +87,16 @@ export class Menu {
     if (this.view === 'settings') return this.settingsItems();
     const pads = connectedPads();
     return [
-      { label: 'Матч проти бота', hint: 'Тимчасовий тренувальний бот (справжній AI — етап 6)', act: () => this.pick({ kind: 'match-bot', system: this.system }) },
+      { label: `Матч проти AI · ${AI_LEVELS[this.aiLevel].name}`, hint: 'AI грає без асистів, тими самими кнопками, що й ти', act: () => this.pick({ kind: 'match-ai', system: this.system, level: this.aiLevel }) },
+      {
+        label: `Складність AI: ${AI_LEVELS[this.aiLevel].name}`,
+        hint: 'Реакція, точність таймінгу, швидкість, тактика',
+        act: () => {
+          const order: AiLevelId[] = ['easy', 'medium', 'hard'];
+          this.aiLevel = order[(order.indexOf(this.aiLevel) + 1) % order.length];
+          this.render();
+        },
+      },
       {
         label: 'Матч: 2 гравці',
         hint: pads.length ? `P1 — клавіатура${pads.length > 1 ? ' + геймпад 1' : ''}, P2 — геймпад ${pads.length > 1 ? 2 : 1}` : 'Підключи геймпад і натисни на ньому будь-яку кнопку',

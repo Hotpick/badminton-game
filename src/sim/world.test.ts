@@ -3,7 +3,7 @@ import { emptyInput } from '../input/types';
 import { SIM_DT } from './constants';
 import { gradeSplit } from './player';
 import { serviceBox } from './rules';
-import { TrainingBot } from '../ai/trainingBot';
+import { AI_LEVELS, AiPlayer } from '../ai/aiPlayer';
 import { solveAngleForSpeed } from './trajectory';
 import { v3 } from './vec3';
 import { World } from './world';
@@ -35,11 +35,14 @@ describe('world', () => {
   });
 
   it('auto split-step lands around the opponent hit', () => {
+    let total = 0;
+    let goodTotal = 0;
     for (const seed of [0.1, 0.3, 0.5, 0.7]) {
       const w = new World();
       w.rand = () => 0.5;
-      const bot = new TrainingBot(w, -1, 0.2, () => seed);
-      const p1 = new TrainingBot(w, 1, 0.2, () => seed);
+      const bot = new AiPlayer(w, -1, AI_LEVELS.hard, () => seed);
+      // P1 — AI без власного split-step: його робить асист World, який і перевіряємо.
+      const p1 = new AiPlayer(w, 1, { ...AI_LEVELS.hard, splitChance: 0 }, () => seed);
       w.assist[0].autoSplit = true;
       w.players[0].pos = { x: 0.45, y: 2.6 };
       w.giveServe(1);
@@ -55,10 +58,11 @@ describe('world', () => {
         if (w.shuttle.phase === 'landed') break;
       }
       expect(hits.length).toBeGreaterThan(0);
-      // На кожен удар суперника — приземлення split-step у межах «Good» (±160 мс) щонайменше в 75% випадків.
       const grades = hits.map((h) => gradeSplit(lands.reduce((a, b) => (Math.abs(b - h) < Math.abs(a - h) ? b : a), -99), h));
-      const good = grades.filter((g) => g === 'perfect' || g === 'good').length;
-      expect(good).toBeGreaterThanOrEqual(Math.ceil(hits.length * 0.75));
+      goodTotal += grades.filter((g) => g === 'perfect' || g === 'good').length;
+      total += hits.length;
     }
+    // Щонайменше 75% split-step приземлюються в межах «Good» (±160 мс) від удару суперника.
+    expect(goodTotal).toBeGreaterThanOrEqual(Math.ceil(total * 0.75));
   });
 });

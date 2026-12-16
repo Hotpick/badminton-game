@@ -1,5 +1,5 @@
 import { Container, Graphics } from 'pixi.js';
-import { TrainingBot } from '../ai/trainingBot';
+import { AI_LEVELS, AiLevelId, AiPlayer } from '../ai/aiPlayer';
 import { GamepadController, MergedController } from '../input/gamepad';
 import { KeyboardController } from '../input/keyboard';
 import { Controller, FlippedController } from '../input/types';
@@ -33,7 +33,7 @@ import { Scoreboard } from '../ui/scoreboard';
 import { toast } from '../ui/toast';
 import { Mode } from './mode';
 
-export type Opponent = { kind: 'bot' } | { kind: 'gamepad'; index: number };
+export type Opponent = { kind: 'ai'; level: AiLevelId } | { kind: 'gamepad'; index: number };
 
 export interface MatchConfig {
   system: ScoringSystem;
@@ -87,16 +87,16 @@ export class MatchMode implements Mode {
     const p1Parts: Controller[] = [new KeyboardController()];
     if (config.p1Pad !== null) p1Parts.push(new GamepadController(config.p1Pad));
     const p1 = new MergedController(p1Parts);
-    // Асисти людей — з налаштувань; бот вмикає свої сам.
+    // Асисти людей — з налаштувань; AI їх вимикає для себе сам.
     for (const i of [0, 1] as const) Object.assign(this.world.assist[i], config.settings.players[i]);
     let p2: Controller;
-    if (config.opponent.kind === 'bot') p2 = new TrainingBot(this.world, -1);
+    if (config.opponent.kind === 'ai') p2 = new AiPlayer(this.world, -1, AI_LEVELS[config.opponent.level]);
     else {
       const pad = new GamepadController(config.opponent.index);
       p2 = config.settings.p2Relative ? new FlippedController(pad) : pad;
     }
     this.controllers = [p1, p2];
-    this.names = ['P1', config.opponent.kind === 'bot' ? 'Бот' : 'P2'];
+    this.names = ['P1', config.opponent.kind === 'ai' ? 'AI' : 'P2'];
 
     this.worldLayer.sortableChildren = true;
     this.layer.addChild(this.ground, this.worldLayer);

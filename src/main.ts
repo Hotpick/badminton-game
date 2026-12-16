@@ -51,8 +51,8 @@ function setMode(next: Mode): void {
 
 function fromMenu(c: MenuChoice): void {
   switch (c.kind) {
-    case 'match-bot':
-      setMode(new MatchMode({ system: c.system, opponent: { kind: 'bot' }, p1Pad: connectedPads()[0] ?? null, settings: menu.settings }));
+    case 'match-ai':
+      setMode(new MatchMode({ system: c.system, opponent: { kind: 'ai', level: c.level }, p1Pad: connectedPads()[0] ?? null, settings: menu.settings }));
       break;
     case 'match-2p': {
       // P2 — останній підключений геймпад; P1 — клавіатура (+ перший геймпад, якщо їх два).

@@ -33,6 +33,33 @@ export function predictFlight(pos: Vec3, vel: Vec3, keepSamples = true): FlightP
   };
 }
 
+/**
+ * Корінь монотонної функції на відрізку [a, b] (f(a) < 0 < f(b)) методом Іллінойса
+ * (модифікований regula falsi): зазвичай 5–8 обчислень замість 30–40 у бісекції.
+ */
+function illinois(f: (x: number) => number, a: number, b: number, fa: number, fb: number, tol: number, maxIter = 30): number {
+  let side = 0;
+  let x = a;
+  for (let i = 0; i < maxIter; i++) {
+    x = (a * fb - b * fa) / (fb - fa);
+    if (!Number.isFinite(x) || x <= Math.min(a, b) || x >= Math.max(a, b)) x = (a + b) / 2;
+    const fx = f(x);
+    if (Math.abs(fx) < tol) return x;
+    if (fx * fb > 0) {
+      b = x;
+      fb = fx;
+      if (side === -1) fa /= 2;
+      side = -1;
+    } else {
+      a = x;
+      fa = fx;
+      if (side === 1) fb /= 2;
+      side = 1;
+    }
+  }
+  return x;
+}
+
 /** Початкова швидкість з модуля, кута підйому і горизонтального напрямку. */
 export function velocityFrom(speed: number, elevationRad: number, dirX: number, dirY: number): Vec3 {
   const n = Math.hypot(dirX, dirY) || 1;
@@ -75,16 +102,14 @@ export function solveSpeedForAngle(
   const dx = target.x - from.x;
   const dy = target.y - from.y;
   const dist = Math.hypot(dx, dy);
-  let lo = 0.5;
-  let hi = maxSpeed;
-  if (rangeAlong(from, velocityFrom(hi, elevationRad, dx, dy), dx, dy) < dist) return null;
-  for (let i = 0; i < 40; i++) {
-    const mid = (lo + hi) / 2;
-    const r = rangeAlong(from, velocityFrom(mid, elevationRad, dx, dy), dx, dy);
-    if (r < dist) lo = mid;
-    else hi = mid;
-  }
-  const speed = (lo + hi) / 2;
+  const f = (v: number) => rangeAlong(from, velocityFrom(v, elevationRad, dx, dy), dx, dy) - dist;
+  const lo = 0.5;
+  const hi = maxSpeed;
+  const fhi = f(hi);
+  if (fhi < 0) return null;
+  const flo = f(lo);
+  // Допуск 5 мм по дальності — більш ніж достатньо.
+  const speed = flo >= 0 ? lo : illinois(f, lo, hi, flo, fhi, 0.005, 40);
   return finish(from, target, velocityFrom(speed, elevationRad, dx, dy), speed, elevationRad);
 }
 
@@ -104,7 +129,7 @@ export function solveAngleForSpeed(
   // Дальність зростає з кутом до кута максимальної дальності — шукаємо його сканом.
   let bestA = -80 * deg;
   let bestR = -Infinity;
-  for (let a = -80; a <= 80; a += 2) {
+  for (let a = -80; a <= 80; a += 4) {
     const r = rangeAlong(from, velocityFrom(speed, a * deg, dx, dy), dx, dy);
     if (r > bestR) {
       bestR = r;
@@ -115,7 +140,7 @@ export function solveAngleForSpeed(
   let lo = -80 * deg;
   let hi = bestA;
   if (rangeAlong(from, velocityFrom(speed, lo, dx, dy), dx, dy) > dist) return null;
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 40 && hi - lo > 1e-5; i++) {
     const mid = (lo + hi) / 2;
     const r = rangeAlong(from, velocityFrom(speed, mid, dx, dy), dx, dy);
     if (r < dist) lo = mid;
@@ -143,11 +168,14 @@ function solveByMetric(
     if (!sol || sol.error > 0.05) return null;
     return { sol, m: metric(predictFlight(from, sol.vel, false)) };
   };
-  // Знаходимо найнижчий кут, де ціль досяжна без сітки.
-  let lo = -40 * deg;
+  // Знаходимо найнижчий кут, де ціль досяжна без сітки (грубий скан, далі уточнення коренем).
+  // Скан знизу починаємо трохи нижче кута на край сітки — нижчі кути однаково б'ють у сітку.
+  const toNet = Math.abs(from.y) > 0.05 && Math.sign(from.y) !== Math.sign(target.y) ? Math.abs(from.y) : Infinity;
+  const netAngle = Number.isFinite(toNet) ? Math.atan2(1.55 - from.z, toNet) : -40 * deg;
+  let lo = Math.max(-40 * deg, netAngle - 8 * deg);
   let loRes = at(lo);
   while (!loRes && lo < 85 * deg) {
-    lo += 2 * deg;
+    lo += 6 * deg;
     loRes = at(lo);
   }
   if (!loRes) return null;
@@ -155,24 +183,26 @@ function solveByMetric(
   let hi = 85 * deg;
   let hiRes = at(hi);
   while (!hiRes && hi > lo) {
-    hi -= 2 * deg;
+    hi -= 6 * deg;
     hiRes = at(hi);
   }
   if (!hiRes) return null;
   if (desired <= loRes.m) return loRes.sol;
   if (desired >= hiRes.m) return hiRes.sol;
-  for (let i = 0; i < 30; i++) {
-    const mid = (lo + hi) / 2;
-    const r = at(mid);
-    if (!r || r.m < desired) {
-      lo = mid;
-      if (r) loRes = r;
-    } else {
-      hi = mid;
-      hiRes = r;
-    }
-  }
-  return hiRes.sol;
+  // Метрика зростає з кутом. Недосяжні кути (null) трактуємо як «замало» (вони біля сітки).
+  let best = hiRes;
+  const cache = new Map<number, ReturnType<typeof at>>();
+  const g = (a: number) => {
+    const r = at(a);
+    cache.set(a, r);
+    if (!r) return -1;
+    if (r.m >= desired && (best.m < desired || r.m < best.m)) best = r;
+    return r.m - desired;
+  };
+  // Допуск 1 см по метриці (запас над сіткою / апекс).
+  const root = illinois(g, lo, hi, loRes.m - desired, hiRes.m - desired, 0.01, 30);
+  const r = cache.get(root) ?? at(root);
+  return r && Math.abs(r.m - desired) < 0.05 ? r.sol : best.sol;
 }
 
 /** Волан пройде над сіткою із заданим запасом (м) і впаде в ціль. Для drop, net shot, short serve, drive. */
