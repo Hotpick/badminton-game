@@ -1,3 +1,7 @@
+/** Сім'ї ударів (docs/DESIGN.md → «Керування»). */
+export type ShotFamily = 'high' | 'soft' | 'power' | 'flat';
+export const SHOT_FAMILIES: ShotFamily[] = ['high', 'soft', 'power', 'flat'];
+
 /**
  * Стан «контролера» гравця на один крок симуляції. Його видає клавіатура, геймпад або (пізніше) AI.
  * move — у координатах екрана: x вправо, y вниз; довжина ≤ 1.
@@ -10,13 +14,27 @@ export interface PlayerInput {
   splitPressed: boolean;
   /** Стрибок/випад натиснуто саме на цьому кроці (фронт). */
   explosivePressed: boolean;
+  /** Які кнопки ударів утримуються. */
+  shot: Record<ShotFamily, boolean>;
+  /** Кнопку удару натиснуто на цьому кроці (фронт) — щоб не загубити дуже короткий тап. */
+  shotPressed: ShotFamily | null;
+  /** Модифікатор «slice / обертання» утримується. */
+  slice: boolean;
+  /** Модифікатор «обман / затримка» утримується. */
+  deception: boolean;
 }
+
+export const noShots = (): Record<ShotFamily, boolean> => ({ high: false, soft: false, power: false, flat: false });
 
 export const emptyInput = (): PlayerInput => ({
   move: { x: 0, y: 0 },
   explosive: false,
   splitPressed: false,
   explosivePressed: false,
+  shot: noShots(),
+  shotPressed: null,
+  slice: false,
+  deception: false,
 });
 
 export interface Controller {

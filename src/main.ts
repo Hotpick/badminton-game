@@ -1,6 +1,6 @@
 import { Application, Container, TextureSource } from 'pixi.js';
 import { CameraRig } from './render/cameraRig';
-import { FootworkDrill } from './modes/footworkDrill';
+import { HitDrill } from './modes/hitDrill';
 import { Mode } from './modes/mode';
 import { ShotLab } from './modes/shotLab';
 import { createCourt } from './render/court';
@@ -32,7 +32,7 @@ world.addChild(createCourt());
 const rig = new CameraRig(world);
 
 // ---------- Режими ----------
-const modes: (() => Mode)[] = [() => new FootworkDrill(), () => new ShotLab()];
+const modes: (() => Mode)[] = [() => new HitDrill(), () => new ShotLab()];
 let modeIndex = 0;
 let mode: Mode;
 const loop = new FixedLoop(() => mode.step());
@@ -111,3 +111,6 @@ function queuePanel(): void {
 }
 
 switchMode(0);
+
+// Лише для розробки: доступ до поточного режиму з консолі браузера.
+if (import.meta.env.DEV) (window as unknown as { __mode: () => Mode }).__mode = () => mode;

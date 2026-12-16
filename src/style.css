@@ -31,3 +31,18 @@ dl.stats dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; 
 .warn { color: var(--accent); }
 .keys { margin: 0; padding: 0; list-style: none; color: var(--muted); }
 .keys li { padding: 1px 0; }
+#stage { position: relative; }
+#toast {
+  position: absolute; top: 14%; left: 0; right: 0; text-align: center; pointer-events: none;
+  font-weight: 700; letter-spacing: .06em; text-transform: uppercase; opacity: 0;
+  text-shadow: 0 2px 0 #000, 0 0 12px rgba(0,0,0,.6);
+}
+#toast div:first-child { font-size: 22px; }
+#toast div + div { font-size: 13px; margin-top: 4px; }
+#toast.show { animation: toast-in 1.1s ease-out forwards; }
+@keyframes toast-in {
+  0% { opacity: 0; transform: translateY(6px) scale(.96); }
+  10% { opacity: 1; transform: none; }
+  75% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-6px); }
+}

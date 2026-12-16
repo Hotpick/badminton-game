@@ -1,6 +1,7 @@
 import type { PlayerInput } from '../input/types';
 import { COURT, GRAVITY, SIM_DT } from './constants';
 import type { Vec3 } from './vec3';
+import { SWING, type Swing } from './swing';
 
 /**
  * Гравець: рух по своїй половині з інерцією, split-step, випад, стрибок.
@@ -36,6 +37,8 @@ export interface PlayerState {
   /** Час (с симуляції) останнього приземлення після split-step. */
   lastSplitLand: number | null;
   time: number;
+  /** Поточний замах ракеткою (див. swing.ts). Керує ним World. */
+  swing: Swing | null;
 }
 
 export interface Assist {
@@ -101,6 +104,7 @@ export function createPlayer(side: Side): PlayerState {
     footwork: 'idle',
     lastSplitLand: null,
     time: 0,
+    swing: null,
   };
 }
 
@@ -195,7 +199,7 @@ export function stepPlayer(p: PlayerState, input: PlayerInput, assist: Assist, d
       let target = { x: 0, y: 0 };
       if (mag > 0.05) {
         const d = { x: m.x / mag, y: m.y / mag };
-        const v = maxSpeedIn(p, d) * mag;
+        const v = maxSpeedIn(p, d) * mag * (p.swing && p.swing.phase !== 'recover' ? SWING.chargeMoveFactor : 1);
         target = { x: d.x * v, y: d.y * v };
       } else if (assist.autoReturn && p.mode === 'ground') {
         const bx = 0 - p.pos.x;
@@ -207,7 +211,8 @@ export function stepPlayer(p: PlayerState, input: PlayerInput, assist: Assist, d
           target = { x: d.x * v, y: d.y * v };
         }
       }
-      const slow = p.mode === 'recover' ? 0.35 : 1;
+      const swinging = p.swing && p.swing.phase !== 'recover' ? SWING.chargeMoveFactor : 1;
+      const slow = (p.mode === 'recover' ? 0.35 : 1) * swinging;
       const accel = (p.loaded > 0 ? PLAYER.accelLoaded : PLAYER.accel) * slow;
       approach(p, target, accel, PLAYER.brake * slow, dt);
       if (p.mode === 'recover' && p.modeTime >= p.modeDuration) setMode(p, 'ground');

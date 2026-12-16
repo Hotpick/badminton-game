@@ -1,0 +1,206 @@
+import { describe, expect, it } from 'vitest';
+import { PlayerInput, ShotFamily, emptyInput } from '../input/types';
+import { COURT, SIM_DT, inSinglesCourt } from './constants';
+import { ContactContext, ShotType, contactQuality, gradeTiming, planShot, resolveShot } from './shots';
+import { SHOT_PRESETS } from './shotPresets';
+import { predictFlight, solveShot } from './trajectory';
+import { ContactEvent, LandEvent, World } from './world';
+import { v3 } from './vec3';
+
+const ctx = (o: Partial<ContactContext>): ContactContext => ({
+  side: 1,
+  family: 'high',
+  power: 0.5,
+  slice: false,
+  deception: false,
+  aim: { x: 0, y: 0 },
+  contact: v3(0, 5.5, 2.6),
+  body: { x: 0, y: 5.8 },
+  airborne: false,
+  serving: false,
+  quality: 0.9,
+  ...o,
+});
+
+describe('shot resolver', () => {
+  const cases: [string, Partial<ContactContext>, ShotType][] = [
+    ['high overhead rear → clear', { family: 'high' }, 'clear'],
+    ['flat overhead → attacking clear', { family: 'flat' }, 'clear-att'],
+    ['soft overhead → drop', { family: 'soft', power: 0.2 }, 'drop'],
+    ['soft overhead strong → fast drop', { family: 'soft', power: 0.8 }, 'drop-fast'],
+    ['soft overhead + slice aimed cross → slice drop', { family: 'soft', slice: true, contact: v3(2, 5.5, 2.6), aim: { x: -1, y: 0 } }, 'slice-drop'],
+    ['soft overhead + slice straight → reverse slice', { family: 'soft', slice: true, contact: v3(2, 5.5, 2.6), aim: { x: 1, y: 0 } }, 'reverse-slice'],
+    ['power overhead full → smash', { family: 'power', power: 1 }, 'smash'],
+    ['power overhead medium → half smash', { family: 'power', power: 0.4 }, 'smash-half'],
+    ['power overhead tap → stick smash', { family: 'power', power: 0.1 }, 'smash-stick'],
+    ['power overhead airborne → jump smash', { family: 'power', airborne: true, contact: v3(0, 5, 3.0) }, 'smash-jump'],
+    ['power at net above tape → net kill', { family: 'power', contact: v3(0, 1.0, 1.9) }, 'net-kill'],
+    ['power mid height midcourt → drive', { family: 'power', contact: v3(1, 3.5, 1.3) }, 'drive'],
+    ['flat mid height midcourt → drive', { family: 'flat', contact: v3(1, 3.5, 1.3) }, 'drive'],
+    ['flat at net → push', { family: 'flat', contact: v3(0, 1.5, 1.2) }, 'push'],
+    ['high low at net → lift', { family: 'high', contact: v3(0, 1.0, 0.4) }, 'lift'],
+    ['power low → attacking lift', { family: 'power', contact: v3(0, 3, 0.5) }, 'lift-att'],
+    ['soft low at net → net shot', { family: 'soft', contact: v3(1, 0.8, 0.8), aim: { x: 1, y: 0 } }, 'net-shot'],
+    ['soft at net aimed across → cross net', { family: 'soft', contact: v3(1.5, 0.8, 0.8), aim: { x: -1, y: 0 } }, 'cross-net'],
+    ['soft midcourt → block', { family: 'soft', contact: v3(1, 3.5, 1.0) }, 'block'],
+    ['serving soft → short serve', { family: 'soft', serving: true, contact: v3(0.2, 2.5, 1.0) }, 'serve-short'],
+    ['serving high → high serve', { family: 'high', serving: true, contact: v3(0.2, 2.5, 1.0) }, 'serve-high'],
+    ['serving power → flick serve', { family: 'power', serving: true, contact: v3(0.2, 2.5, 1.0) }, 'serve-flick'],
+    ['serving flat → drive serve', { family: 'flat', serving: true, contact: v3(0.2, 2.5, 1.0) }, 'serve-drive'],
+    ['awful contact → frame', { quality: 0.2 }, 'frame'],
+  ];
+  for (const [name, o, want] of cases) it(name, () => expect(resolveShot(ctx(o))).toBe(want));
+});
+
+describe('shot planning', () => {
+  const fixed = () => 0.5; // gauss(0.5, 0.5) ≈ 0 — без розкиду
+  it('P1 aim left / right / deep / short', () => {
+    const left = planShot('clear', ctx({ aim: { x: -1, y: 0 }, quality: 1 }), fixed);
+    const right = planShot('clear', ctx({ aim: { x: 1, y: 0 }, quality: 1 }), fixed);
+    expect(left.target.x).toBeLessThan(-1.5);
+    expect(right.target.x).toBeGreaterThan(1.5);
+    const deep = planShot('drop', ctx({ family: 'soft', aim: { x: 0, y: -1 } }), fixed);
+    const short = planShot('drop', ctx({ family: 'soft', aim: { x: 0, y: 1 } }), fixed);
+    expect(deep.target.y).toBeLessThan(short.target.y); // на половині P2 (y < 0) — глибше = менше y
+    expect(deep.target.y).toBeLessThan(0);
+  });
+
+  it('P2 hits towards P1 (positive y), deeper = down the screen', () => {
+    const c = ctx({ side: -1, contact: v3(0, -5.5, 2.6), body: { x: 0, y: -5.8 }, aim: { x: 0, y: 1 } });
+    const p = planShot('clear', c, fixed);
+    expect(p.target.y).toBeGreaterThan(5.5);
+  });
+
+  it('perfect quality lands close to the aim; poor quality scatters', () => {
+    let spreadGood = 0;
+    let spreadBad = 0;
+    for (let i = 0; i < 200; i++) {
+      const g = planShot('drive', ctx({ quality: 1, contact: v3(1, 3.5, 1.3) }));
+      const b = planShot('drive', ctx({ quality: 0.4, contact: v3(1, 3.5, 1.3) }));
+      spreadGood += Math.hypot(g.target.x - g.aimTarget.x, g.target.y - g.aimTarget.y);
+      spreadBad += Math.hypot(b.target.x - b.aimTarget.x, b.target.y - b.aimTarget.y);
+    }
+    expect(spreadBad).toBeGreaterThan(spreadGood * 3);
+  });
+
+  it('timing grades and quality composition', () => {
+    expect(gradeTiming(0.01).grade).toBe('perfect');
+    expect(gradeTiming(-0.06).grade).toBe('good');
+    expect(gradeTiming(-0.12).grade).toBe('early');
+    expect(gradeTiming(0.12).grade).toBe('late');
+    expect(contactQuality(1, 0, 1)).toBe(1);
+    expect(contactQuality(0.65, 0.5, 0.3)).toBeLessThan(0.45);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Інтеграція: робот подає, бот-гравець біжить на позицію і б'є (з асистом таймінгу).
+// ---------------------------------------------------------------------------------------------
+
+function feed(world: World, shotId: string, target: { x: number; y: number }) {
+  const p = SHOT_PRESETS.find((s) => s.id === shotId)!;
+  const from = v3(0, -p.fromDepth, p.contactZ);
+  const sol = solveShot(from, target, p.solve)!;
+  world.launch(from, sol.vel, -1);
+  return predictFlight(from, sol.vel).samples;
+}
+
+/** Біжить до точки траєкторії на бажаній висоті, тисне кнопку й відпускає одразу (асист чекає). */
+function botRally(world: World, path: { x: number; y: number; z: number }[], family: ShotFamily, wantZ: number, extra: Partial<PlayerInput> = {}) {
+  const me = world.players[0];
+  world.assist[0].autoTiming = true;
+  const spot = path.filter((s) => s.y > 0.4).reduce((a, b) => (Math.abs(b.z - wantZ) < Math.abs(a.z - wantZ) ? b : a));
+  // Стати трохи позаду й лівіше точки контакту (ракетка праворуч).
+  const stand = { x: spot.x - 0.35, y: spot.y + 0.35 };
+  const events: (ContactEvent | LandEvent)[] = [];
+  let pressed = false;
+  for (let t = 0; t < 8; t += SIM_DT) {
+    const dx = stand.x - me.pos.x;
+    const dy = stand.y - me.pos.y;
+    const d = Math.hypot(dx, dy);
+    const input: PlayerInput = { ...emptyInput(), ...extra, move: d > 0.08 ? { x: dx / d, y: dy / d } : { x: 0, y: 0 } };
+    if (!pressed && d < 0.3 && world.shuttle.phase === 'flight') {
+      input.shotPressed = family;
+      input.shot = { ...input.shot, [family]: true };
+      pressed = true;
+    }
+    world.step([input, null]);
+    for (const e of world.drainEvents()) if (e.type === 'contact' || e.type === 'land') events.push(e);
+    if (events.some((e) => e.type === 'land')) break;
+  }
+  return { contact: events.find((e): e is ContactEvent => e.type === 'contact'), land: events.find((e): e is LandEvent => e.type === 'land') };
+}
+
+describe('world rally (bot with timing assist)', () => {
+  const det = () => 0.5;
+
+  it('returns a clear with a clear', () => {
+    const w = new World();
+    w.rand = det;
+    const path = feed(w, 'clear-def', { x: 0.8, y: 5.8 });
+    const r = botRally(w, path, 'high', 2.5);
+    expect(r.contact?.shot).toBe('clear');
+    expect(r.contact!.quality).toBeGreaterThan(0.7);
+    expect(r.land?.in).toBe(true);
+    expect(r.land!.pos.y).toBeLessThan(-4.5);
+  });
+
+  it('smashes a high lift', () => {
+    const w = new World();
+    w.rand = det;
+    w.players[0].pos = { x: 0, y: 3.5 };
+    const path = feed(w, 'lift', { x: -0.8, y: 5.2 });
+    const r = botRally(w, path, 'power', 2.6);
+    expect(r.contact?.shot).toMatch(/smash/);
+    expect(r.contact!.speed * 3.6).toBeGreaterThan(200);
+    expect(r.land?.in).toBe(true);
+  });
+
+  it('plays a net shot from a drop', () => {
+    const w = new World();
+    w.rand = det;
+    const path = feed(w, 'drop-slow', { x: 0.5, y: 1.0 });
+    const r = botRally(w, path, 'soft', 0.9);
+    expect(r.contact?.shot).toMatch(/net/);
+    expect(r.land?.in).toBe(true);
+    expect(r.land!.pos.y).toBeGreaterThan(-1.5);
+  });
+
+  it('whiffs when the swing is released far too early (no assist)', () => {
+    const w = new World();
+    feed(w, 'clear-def', { x: 0, y: 5.8 });
+    const me = w.players[0];
+    me.pos = { x: 0, y: 5.8 };
+    const events = [];
+    // Натиснув і одразу відпустив на самому початку польоту.
+    w.step([{ ...emptyInput(), shotPressed: 'high' }, null]);
+    for (let t = 0; t < 3.5; t += SIM_DT) {
+      w.step([emptyInput(), null]);
+      events.push(...w.drainEvents());
+    }
+    expect(events.some((e) => e.type === 'whiff')).toBe(true);
+    expect(events.some((e) => e.type === 'contact')).toBe(false);
+  });
+});
+
+describe('serve', () => {
+  it('short serve lands just past the short service line', () => {
+    const w = new World();
+    w.rand = () => 0.5;
+    w.players[0].pos = { x: 0.4, y: 2.6 };
+    w.giveServe(1);
+    w.step([{ ...emptyInput(), shotPressed: 'soft', shot: { high: false, soft: true, power: false, flat: false }, move: { x: -0.2, y: 0 } }, null]);
+    const events = [];
+    for (let t = 0; t < 3; t += SIM_DT) {
+      w.step([emptyInput(), null]);
+      events.push(...w.drainEvents());
+    }
+    const c = events.find((e): e is ContactEvent => e.type === 'contact');
+    const l = events.find((e): e is LandEvent => e.type === 'land');
+    expect(c?.shot).toBe('serve-short');
+    expect(l?.in).toBe(true);
+    expect(-l!.pos.y).toBeGreaterThan(COURT.shortServiceLine);
+    expect(-l!.pos.y).toBeLessThan(COURT.shortServiceLine + 1);
+    expect(inSinglesCourt(l!.pos.x, l!.pos.y)).toBe(true);
+  });
+});

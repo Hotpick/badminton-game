@@ -1,5 +1,6 @@
 import { Container, Graphics } from 'pixi.js';
 import { PLAYER, PlayerState, reachVolume } from '../sim/player';
+import { SWING, type Stroke } from '../sim/swing';
 import { COLORS, groundCircle, pxPerMeter, toScreen } from './view';
 
 export interface PlayerPalette {
@@ -17,6 +18,32 @@ export const P2_PALETTE: PlayerPalette = { shirt: 0xff6a5a, shirtDark: 0xb8443a,
 type P3 = { x: number; y: number; z: number };
 
 const add = (a: P3, b: Partial<P3>, k = 1): P3 => ({ x: a.x + (b.x ?? 0) * k, y: a.y + (b.y ?? 0) * k, z: a.z + (b.z ?? 0) * k });
+
+/** Поза руки з ракеткою відносно правого плеча: s — убік (у бік ракетки), f — уперед до сітки, z — вгору. */
+type Pose = { hand: [number, number, number]; racket: [number, number, number] };
+/** Ключові пози замаху: замах (charge) → контакт → проводка. */
+const SWING_POSES: Record<Stroke, [Pose, Pose, Pose]> = {
+  overhead: [
+    { hand: [0.15, -0.15, 0.3], racket: [0, -0.35, -0.25] },
+    { hand: [0.1, 0.3, 0.6], racket: [0, 0.15, 0.55] },
+    { hand: [-0.3, 0.35, -0.35], racket: [-0.3, 0.2, -0.3] },
+  ],
+  side: [
+    { hand: [0.45, -0.25, -0.1], racket: [0.35, -0.3, 0.25] },
+    { hand: [0.5, 0.3, -0.15], racket: [0.5, 0.4, 0.05] },
+    { hand: [-0.1, 0.4, 0], racket: [-0.4, 0.3, 0.15] },
+  ],
+  under: [
+    { hand: [0.3, -0.2, -0.6], racket: [0.1, -0.3, -0.35] },
+    { hand: [0.2, 0.35, -0.7], racket: [0, 0.5, -0.2] },
+    { hand: [0.15, 0.4, 0.1], racket: [0, 0.3, 0.5] },
+  ],
+};
+const READY: Pose = { hand: [0.1, 0.28, -0.3], racket: [0, 0.12, 0.5] };
+const mix = (a: Pose, b: Pose, t: number): Pose => ({
+  hand: a.hand.map((v, i) => v + (b.hand[i] - v) * t) as [number, number, number],
+  racket: a.racket.map((v, i) => v + (b.racket[i] - v) * t) as [number, number, number],
+});
 
 /**
  * Заглушка pixel-art гравця для виду зі спини (етап 7 замінить на спрайт-лист).
@@ -105,6 +132,31 @@ export class PlayerView {
       handR = add(shR, { x: rs * 0.1, y: fwd.y * 0.28, z: -0.3 });
       racketHead = add(handR, { y: fwd.y * 0.12, z: 0.5 });
       handL = add(shL, { y: fwd.y * 0.25, z: -0.35 });
+    }
+
+    // ---------- Замах ракеткою перекриває базову позу руки ----------
+    const sw = p.swing;
+    if (sw && !lunging) {
+      const keys = SWING_POSES[sw.stroke];
+      let pose: Pose;
+      if (sw.phase === 'charge') pose = mix(READY, keys[0], Math.min(1, sw.t / 0.12));
+      else if (sw.phase === 'swing') {
+        const u = sw.t / (SWING.windowEnd + (sw.deception ? SWING.deceptionDelay : 0));
+        pose = u < 0.45 ? mix(keys[0], keys[1], u / 0.45) : mix(keys[1], keys[2], Math.min(1, (u - 0.45) / 0.55));
+      } else pose = mix(keys[2], READY, Math.min(1, sw.t / SWING.recover));
+      const sgn = sw.forehand ? 1 : -1;
+      const at = (o: [number, number, number]) => ({ x: rs * o[0] * sgn, y: fwd.y * o[1], z: o[2] });
+      handR = add(shR, at(pose.hand));
+      racketHead = add(handR, at(pose.racket));
+    }
+
+    // Шкала сили під час замаху.
+    if (sw?.phase === 'charge') {
+      const a = toScreen(x - 0.3, y + 0.5);
+      const c = toScreen(x + 0.3, y + 0.5);
+      const w = Math.round(c.x - a.x);
+      gr.rect(Math.round(a.x), Math.round(a.y), w, 2).fill({ color: 0x000000, alpha: 0.5 });
+      gr.rect(Math.round(a.x), Math.round(a.y), Math.max(1, Math.round(w * sw.power)), 2).fill(sw.power >= 1 ? 0xff8f3a : 0xffd65a);
     }
 
     // ---------- Малювання ----------

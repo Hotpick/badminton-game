@@ -1,0 +1,114 @@
+import type { PlayerInput, ShotFamily } from '../input/types';
+import { SIM_DT } from './constants';
+
+/**
+ * Замах ракеткою: натиск → «charge» (утримання набирає силу) → відпуск → «swing» (вікно контакту)
+ * → «recover» (короткий провал перед наступним замахом).
+ */
+
+export type Stroke = 'overhead' | 'side' | 'under';
+
+export type SwingPhase = 'charge' | 'swing' | 'recover';
+
+export interface Swing {
+  family: ShotFamily;
+  phase: SwingPhase;
+  /** Час у поточній фазі, с. */
+  t: number;
+  /** 0..1 — набрана сила (зростає під час charge). */
+  power: number;
+  /** Очікуваний тип замаху (оновлює World з прогнозу польоту). */
+  stroke: Stroke;
+  /** Ракетка з боку forehand. */
+  forehand: boolean;
+  /** Обман/затримка: вікно контакту зсувається пізніше. */
+  deception: boolean;
+  /** Абсолютний час початку swing (для таймінгу). */
+  releasedAt: number;
+  /** Абсолютний час, коли swing має реально початися (асист таймінгу може відкласти). */
+  swingAt: number | null;
+  /** Чи був контакт у цьому замаху. */
+  contacted: boolean;
+}
+
+export const SWING = {
+  /** Скільки утримувати для повної сили, с. */
+  chargeFull: 0.5,
+  /** Вікно контакту після відпуску, с. */
+  windowStart: 0.0,
+  windowEnd: 0.16,
+  /** Затримка вікна при обмані, с. */
+  deceptionDelay: 0.08,
+  /** Скільки триває відновлення після замаху, с. */
+  recover: 0.22,
+  /** Швидкість руху під час замаху (частка від звичайної). */
+  chargeMoveFactor: 0.85,
+} as const;
+
+export function newSwing(family: ShotFamily): Swing {
+  return {
+    family,
+    phase: 'charge',
+    t: 0,
+    power: 0,
+    stroke: 'side',
+    forehand: true,
+    deception: false,
+    releasedAt: 0,
+    swingAt: null,
+    contacted: false,
+  };
+}
+
+/** Чи зараз відкрите вікно контакту. */
+export function contactWindowOpen(s: Swing): boolean {
+  if (s.phase !== 'swing' || s.contacted) return false;
+  const delay = s.deception ? SWING.deceptionDelay : 0;
+  return s.t >= SWING.windowStart + delay && s.t <= SWING.windowEnd + delay;
+}
+
+export type SwingEvent = 'start' | 'release' | 'whiff' | null;
+
+/**
+ * Один крок замаху. `now` — абсолютний час симуляції.
+ * Повертає подію, якщо фаза змінилася.
+ */
+export function stepSwing(swing: Swing | null, input: PlayerInput, now: number, dt: number = SIM_DT): { swing: Swing | null; event: SwingEvent } {
+  if (!swing) {
+    const fam = input.shotPressed;
+    if (fam) return { swing: newSwing(fam), event: 'start' };
+    return { swing: null, event: null };
+  }
+  swing.t += dt;
+  switch (swing.phase) {
+    case 'charge': {
+      swing.power = Math.min(1, swing.t / SWING.chargeFull);
+      const released = swing.swingAt === null && !input.shot[swing.family];
+      if (released) {
+        swing.releasedAt = now;
+        swing.deception = input.deception;
+        swing.swingAt = now;
+        // swingAt може відкласти асист таймінгу (World); тоді фаза лишається charge до swingAt.
+        return { swing, event: 'release' };
+      }
+      if (swing.swingAt !== null && now >= swing.swingAt) {
+        swing.phase = 'swing';
+        swing.t = 0;
+      }
+      return { swing, event: null };
+    }
+    case 'swing': {
+      const delay = swing.deception ? SWING.deceptionDelay : 0;
+      if (swing.t > SWING.windowEnd + delay) {
+        const missed = !swing.contacted;
+        swing.phase = 'recover';
+        swing.t = 0;
+        return { swing, event: missed ? 'whiff' : null };
+      }
+      return { swing, event: null };
+    }
+    case 'recover':
+      if (swing.t >= SWING.recover) return { swing: null, event: null };
+      return { swing, event: null };
+  }
+}

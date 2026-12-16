@@ -1,4 +1,4 @@
-import { Controller, PlayerInput, clampUnit } from './types';
+import { Controller, PlayerInput, SHOT_FAMILIES, ShotFamily, clampUnit } from './types';
 
 export interface KeyMap {
   up: string;
@@ -7,6 +7,9 @@ export interface KeyMap {
   right: string;
   split: string;
   explosive: string;
+  shot: Record<ShotFamily, string>;
+  slice: string;
+  deception: string;
 }
 
 /** P1 за замовчуванням (docs/DESIGN.md). Коди фізичних клавіш — не залежать від розкладки (укр/англ). */
@@ -17,6 +20,9 @@ export const P1_KEYS: KeyMap = {
   right: 'KeyD',
   split: 'Space',
   explosive: 'ShiftLeft',
+  shot: { high: 'KeyJ', soft: 'KeyK', power: 'KeyL', flat: 'KeyI' },
+  slice: 'KeyU',
+  deception: 'KeyO',
 };
 
 const held = new Set<string>();
@@ -48,13 +54,19 @@ export class KeyboardController implements Controller {
       y: (held.has(k.down) ? 1 : 0) - (held.has(k.up) ? 1 : 0),
     });
     const explosiveDown = held.has(k.explosive) || held.has('ShiftRight');
-    const input: PlayerInput = {
+    const shot = { high: held.has(k.shot.high), soft: held.has(k.shot.soft), power: held.has(k.shot.power), flat: held.has(k.shot.flat) };
+    let shotPressed: ShotFamily | null = null;
+    for (const f of SHOT_FAMILIES) if (this.take(k.shot[f]) && !shotPressed) shotPressed = f;
+    return {
       move,
       explosive: explosiveDown,
       splitPressed: this.take(k.split),
       explosivePressed: this.take(k.explosive) || this.take('ShiftRight'),
+      shot,
+      shotPressed,
+      slice: held.has(k.slice),
+      deception: held.has(k.deception),
     };
-    return input;
   }
 
   /** Фронт натискання: true один раз на натиск. */

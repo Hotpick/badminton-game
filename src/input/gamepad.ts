@@ -1,14 +1,19 @@
-import { Controller, PlayerInput, clampUnit, emptyInput } from './types';
+import { Controller, PlayerInput, SHOT_FAMILIES, ShotFamily, clampUnit, emptyInput } from './types';
 
 const DEADZONE = 0.18;
 /** Стандартна розкладка (Xbox/PS у браузері): 6 — LT, 7 — RT. */
 const BTN_LT = 6;
 const BTN_RT = 7;
+/** A, B, X, Y → сім'ї ударів; LB — slice, RB — обман. */
+const BTN_SHOT: Record<ShotFamily, number> = { high: 0, soft: 1, power: 2, flat: 3 };
+const BTN_LB = 4;
+const BTN_RB = 5;
 
 export class GamepadController implements Controller {
   readonly label: string;
   private prevSplit = false;
   private prevExplosive = false;
+  private prevShot: Record<ShotFamily, boolean> = { high: false, soft: false, power: false, flat: false };
 
   constructor(private readonly index: number) {
     this.label = `Геймпад ${index + 1}`;
@@ -41,11 +46,22 @@ export class GamepadController implements Controller {
 
     const split = (pad.buttons[BTN_RT]?.value ?? 0) > 0.4;
     const explosive = (pad.buttons[BTN_LT]?.value ?? 0) > 0.4;
+    const shot = { high: false, soft: false, power: false, flat: false };
+    let shotPressed: ShotFamily | null = null;
+    for (const f of SHOT_FAMILIES) {
+      shot[f] = !!pad.buttons[BTN_SHOT[f]]?.pressed;
+      if (shot[f] && !this.prevShot[f] && !shotPressed) shotPressed = f;
+    }
+    this.prevShot = shot;
     const input: PlayerInput = {
       move: clampUnit({ x, y }),
       explosive,
       splitPressed: split && !this.prevSplit,
       explosivePressed: explosive && !this.prevExplosive,
+      shot: { ...shot },
+      shotPressed,
+      slice: !!pad.buttons[BTN_LB]?.pressed,
+      deception: !!pad.buttons[BTN_RB]?.pressed,
     };
     this.prevSplit = split;
     this.prevExplosive = explosive;
@@ -68,6 +84,10 @@ export class MergedController implements Controller {
       out.explosive ||= i.explosive;
       out.splitPressed ||= i.splitPressed;
       out.explosivePressed ||= i.explosivePressed;
+      for (const f of SHOT_FAMILIES) out.shot[f] ||= i.shot[f];
+      out.shotPressed ??= i.shotPressed;
+      out.slice ||= i.slice;
+      out.deception ||= i.deception;
     }
     out.move = clampUnit(out.move);
     return out;

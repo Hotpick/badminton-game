@@ -1,0 +1,365 @@
+import { Container, Graphics } from 'pixi.js';
+import { GamepadController, MergedController } from '../input/gamepad';
+import { KeyboardController } from '../input/keyboard';
+import { Controller } from '../input/types';
+import { lookAhead } from '../render/cameraRig';
+import { createNet } from '../render/court';
+import { P1_PALETTE, P2_PALETTE, PlayerView } from '../render/playerView';
+import { ShuttleView } from '../render/shuttleView';
+import { COLORS, groundCircle, toScreen } from '../render/view';
+import { COURT, SIM_DT } from '../sim/constants';
+import { PLAYER, SplitGrade, gradeSplit, requestSplit } from '../sim/player';
+import { SHOT_NAMES, TimingGrade } from '../sim/shots';
+import { SHOT_PRESETS } from '../sim/shotPresets';
+import { solveShot } from '../sim/trajectory';
+import { lerp, v3 } from '../sim/vec3';
+import { ContactEvent, World } from '../sim/world';
+import { toast } from '../ui/toast';
+import { Mode, fmt } from './mode';
+
+/** Що подає робот. */
+type DrillKind = 'mixed' | 'rear' | 'front' | 'defence' | 'serve';
+
+const DRILLS: Record<DrillKind, { name: string; shots: string[] }> = {
+  mixed: { name: 'Змішаний', shots: ['clear-def', 'clear-att', 'drop-slow', 'drop-fast', 'net', 'lift', 'drive', 'smash'] },
+  rear: { name: 'Задня зона', shots: ['clear-def', 'clear-att', 'lift'] },
+  front: { name: 'Передня зона', shots: ['drop-slow', 'drop-fast', 'net'] },
+  defence: { name: 'Захист від smash', shots: ['smash', 'smash-jump', 'drive'] },
+  serve: { name: 'Подача', shots: [] },
+};
+const DRILL_ORDER: DrillKind[] = ['mixed', 'rear', 'front', 'defence', 'serve'];
+
+type Phase = 'rest' | 'windup' | 'flight' | 'result';
+
+type Outcome = 'in' | 'out' | 'net' | 'missed' | 'whiff';
+
+interface FeedResult {
+  feed: string;
+  outcome: Outcome;
+  split: SplitGrade;
+  contact: ContactEvent | null;
+}
+
+const WINDUP = 0.55;
+
+function rand(a: number, b: number): number {
+  return a + Math.random() * (b - a);
+}
+
+function targetFor(shotId: string): { x: number; y: number } {
+  const p = SHOT_PRESETS.find((s) => s.id === shotId)!;
+  const w = COURT.singlesHalfWidth - 0.35;
+  const side = Math.random() < 0.5 ? -1 : 1;
+  const depth = Math.min(COURT.halfLength - 0.2, Math.max(0.5, p.targetDepth + rand(-0.4, 0.3)));
+  return { x: side * rand(w * 0.45, w), y: depth };
+}
+
+const TIMING_LABEL: Record<TimingGrade | 'none', { text: string; cls: string }> = {
+  perfect: { text: 'Perfect', cls: 'ok' },
+  good: { text: 'Good', cls: 'ok' },
+  early: { text: 'Early', cls: 'warn' },
+  late: { text: 'Late', cls: 'warn' },
+  wild: { text: 'Wild', cls: 'bad' },
+  none: { text: '—', cls: '' },
+};
+const OUTCOME_LABEL: Record<Outcome, string> = {
+  in: '<span class="ok">В полі</span>',
+  out: '<span class="bad">Аут</span>',
+  net: '<span class="warn">Сітка</span>',
+  missed: '<span class="bad">Не дотягнувся</span>',
+  whiff: '<span class="bad">Повз волан</span>',
+};
+
+/**
+ * Тренування ударів: робот (P2) подає, гравець P1 повертає волан.
+ * Оцінюється удар: тип, таймінг, якість, швидкість, куди впав. Робот не відповідає (AI — етап 6).
+ */
+export class HitDrill implements Mode {
+  readonly title = 'Тренування ударів';
+  readonly layer = new Container();
+
+  private readonly controller: Controller;
+  readonly world = new World();
+
+  private readonly ground = new Container();
+  private readonly worldLayer = new Container();
+  private readonly overlay = new Graphics();
+  private readonly hud = new Graphics();
+  private readonly playerView = new PlayerView(P1_PALETTE);
+  private readonly robotView = new PlayerView(P2_PALETTE);
+  private readonly shuttleView = new ShuttleView();
+
+  drill: DrillKind = 'mixed';
+  autoSplit = false;
+  rest = 1.0;
+
+  private phase: Phase = 'rest';
+  private phaseTime = 0;
+  private hitTime = 0;
+  private currentFeed = '';
+  private autoSplitDone = false;
+  private contact: ContactEvent | null = null;
+  private whiffed = false;
+  private landingMark: { x: number; y: number; color: number } | null = null;
+
+  last: FeedResult | null = null;
+  readonly totals = { feeds: 0, returnedIn: 0, streak: 0, best: 0, perfect: 0, qualitySum: 0, contacts: 0 };
+
+  private onChange: () => void = () => {};
+
+  constructor() {
+    this.controller = new MergedController([new KeyboardController(), new GamepadController(0)]);
+    this.worldLayer.sortableChildren = true;
+    this.layer.addChild(this.ground, this.worldLayer, this.hud);
+    this.ground.addChild(this.overlay, this.robotView.ground, this.playerView.ground, this.shuttleView.shadow);
+    this.worldLayer.addChild(createNet(), this.robotView.container, this.playerView.container, this.shuttleView.container);
+    this.robotView.showReach = false;
+    const robot = this.world.players[1];
+    robot.pos = { x: 0, y: -4.5 };
+    robot.prevPos = { ...robot.pos };
+  }
+
+  setOnChange(fn: () => void): void {
+    this.onChange = fn;
+  }
+
+  private get assist() {
+    return this.world.assist[0];
+  }
+
+  private setPhase(p: Phase): void {
+    this.phase = p;
+    this.phaseTime = 0;
+  }
+
+  step(): void {
+    this.phaseTime += SIM_DT;
+    const input = this.controller.poll();
+    this.world.step([input, null]);
+
+    for (const e of this.world.drainEvents()) {
+      if (e.type === 'contact' && e.side === 1) {
+        this.contact = e;
+        const t = TIMING_LABEL[e.timing];
+        toast([{ text: SHOT_NAMES[e.shot] }, { text: `${t.text} · ${Math.round(e.quality * 100)}% · ${Math.round(e.speed * 3.6)} км/год`, cls: t.cls }]);
+        if (this.drill === 'serve') this.setPhase('flight');
+      } else if (e.type === 'whiff' && e.side === 1 && !this.contact) {
+        this.whiffed = true;
+      } else if (e.type === 'land' && this.phase === 'flight') {
+        this.finish(e.lastHitter === 1 ? (e.hitNet ? 'net' : e.in ? 'in' : 'out') : this.whiffed ? 'whiff' : 'missed', e.pos);
+      }
+    }
+
+    switch (this.phase) {
+      case 'rest':
+        if (this.phaseTime >= this.rest) this.prepare();
+        break;
+      case 'windup':
+        if (this.autoSplit && !this.autoSplitDone && this.phaseTime >= WINDUP - 0.2) {
+          this.autoSplitDone = requestSplit(this.world.players[0]);
+        }
+        if (this.phaseTime >= WINDUP) this.feed();
+        break;
+      case 'result':
+        if (this.phaseTime >= 0.5) this.setPhase('rest');
+        break;
+    }
+  }
+
+  private prepare(): void {
+    this.contact = null;
+    this.whiffed = false;
+    this.landingMark = null;
+    this.autoSplitDone = false;
+    if (this.drill === 'serve') {
+      // Гравець подає з правого поля подачі (парний рахунок).
+      const me = this.world.players[0];
+      me.pos = { x: 0.5, y: COURT.shortServiceLine + 0.6 };
+      me.prevPos = { ...me.pos };
+      me.vel = { x: 0, y: 0 };
+      this.world.giveServe(1);
+      this.currentFeed = 'serve';
+      this.setPhase('windup');
+      this.phaseTime = -1e9; // чекає, доки гравець подасть
+      return;
+    }
+    const shots = DRILLS[this.drill].shots;
+    this.currentFeed = shots[Math.floor(Math.random() * shots.length)];
+    const p = SHOT_PRESETS.find((s) => s.id === this.currentFeed)!;
+    const robot = this.world.players[1];
+    robot.pos = { x: rand(-1.2, 1.2), y: -p.fromDepth };
+    robot.prevPos = { ...robot.pos };
+    this.setPhase('windup');
+  }
+
+  private feed(): void {
+    const p = SHOT_PRESETS.find((s) => s.id === this.currentFeed)!;
+    const robot = this.world.players[1];
+    const from = v3(robot.pos.x, robot.pos.y, p.contactZ);
+    let sol = null;
+    for (let i = 0; i < 6 && (!sol || sol.error > 0.3); i++) sol = solveShot(from, targetFor(this.currentFeed), p.solve);
+    if (!sol) {
+      this.setPhase('rest');
+      return;
+    }
+    this.world.launch(from, sol.vel, -1);
+    this.hitTime = this.world.time;
+    this.setPhase('flight');
+  }
+
+  private finish(outcome: Outcome, pos: { x: number; y: number }): void {
+    const split = this.drill === 'serve' ? 'none' : gradeSplit(this.world.players[0].lastSplitLand, this.hitTime);
+    this.last = { feed: this.currentFeed, outcome, split, contact: this.contact };
+    const t = this.totals;
+    t.feeds++;
+    if (this.contact) {
+      t.contacts++;
+      t.qualitySum += this.contact.quality;
+      if (this.contact.timing === 'perfect') t.perfect++;
+    }
+    if (outcome === 'in') {
+      t.returnedIn++;
+      t.streak++;
+      t.best = Math.max(t.best, t.streak);
+    } else t.streak = 0;
+    if (!this.contact) toast([{ text: outcome === 'whiff' ? 'Повз волан' : 'Не дотягнувся', cls: 'bad' }], 900);
+    else if (outcome !== 'in') toast([{ text: outcome === 'net' ? 'Сітка' : 'Аут', cls: 'bad' }], 900);
+    const color = outcome === 'in' ? COLORS.in : outcome === 'net' ? COLORS.netHit : COLORS.out;
+    this.landingMark = { x: pos.x, y: pos.y, color };
+    this.setPhase('result');
+    this.onChange();
+  }
+
+  render(alpha: number): void {
+    this.playerView.update(this.world.players[0], alpha);
+    this.robotView.update(this.world.players[1], alpha);
+    const s = this.world.shuttle;
+    const pos = s.phase === 'flight' ? lerp(s.prevPos, s.pos, alpha) : s.pos;
+    const visible = s.phase !== 'idle' || this.world.server !== null;
+    this.shuttleView.update(pos, s.vel, visible);
+    this.drawOverlay();
+  }
+
+  private drawOverlay(): void {
+    const g = this.overlay;
+    g.clear();
+    this.hud.clear();
+    const base = toScreen(0, PLAYER.baseDepth);
+    g.rect(Math.round(base.x) - 1, Math.round(base.y), 3, 1).fill({ color: 0xffffff, alpha: 0.35 });
+    g.rect(Math.round(base.x), Math.round(base.y) - 1, 1, 3).fill({ color: 0xffffff, alpha: 0.35 });
+
+    if (this.phase === 'windup' && this.drill !== 'serve') {
+      const r = this.world.players[1];
+      const f = toScreen(r.pos.x, r.pos.y, 2.2);
+      const w = Math.round((this.phaseTime / WINDUP) * 12);
+      this.hud.rect(Math.round(f.x) - 6, Math.round(f.y), 12, 2).fill({ color: 0x000000, alpha: 0.5 });
+      this.hud.rect(Math.round(f.x) - 6, Math.round(f.y), w, 2).fill(COLORS.predict);
+    }
+    if (this.landingMark) {
+      groundCircle(g, this.landingMark.x, this.landingMark.y, 0.18, 12).stroke({ color: this.landingMark.color, width: 1, pixelLine: true });
+    }
+  }
+
+  cameraPoints() {
+    const s = this.world.shuttle;
+    return s.phase === 'flight' ? [s.pos, lookAhead(s.pos, s.vel)] : [];
+  }
+
+  onKey(e: KeyboardEvent): boolean {
+    switch (e.code) {
+      case 'KeyF': {
+        const i = DRILL_ORDER.indexOf(this.drill);
+        this.drill = DRILL_ORDER[(i + 1) % DRILL_ORDER.length];
+        this.world.server = null;
+        this.world.shuttle.phase = 'idle';
+        this.setPhase('rest');
+        this.onChange();
+        return true;
+      }
+      case 'KeyR':
+        this.assist.autoReturn = !this.assist.autoReturn;
+        this.onChange();
+        return true;
+      case 'KeyY':
+        this.autoSplit = !this.autoSplit;
+        this.onChange();
+        return true;
+      case 'KeyB':
+        this.assist.autoTiming = !this.assist.autoTiming;
+        this.onChange();
+        return true;
+      case 'Equal':
+      case 'NumpadAdd':
+        this.rest = Math.max(0.3, this.rest - 0.2);
+        this.onChange();
+        return true;
+      case 'Minus':
+      case 'NumpadSubtract':
+        this.rest = Math.min(3, this.rest + 0.2);
+        this.onChange();
+        return true;
+      case 'KeyV':
+        this.playerView.showReach = !this.playerView.showReach;
+        return true;
+    }
+    return false;
+  }
+
+  panelHtml(): string {
+    const t = this.totals;
+    const l = this.last;
+    const c = l?.contact;
+    const on = (b: boolean) => (b ? '<span class="ok">увімк.</span>' : '<span class="sub">вимк.</span>');
+    const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '—');
+    const splitLabel: Record<SplitGrade, string> = {
+      perfect: '<span class="ok">Perfect</span>',
+      good: '<span class="ok">Good</span>',
+      early: '<span class="warn">Early</span>',
+      late: '<span class="warn">Late</span>',
+      none: '—',
+    };
+    const feedName = l ? (l.feed === 'serve' ? '—' : SHOT_PRESETS.find((s) => s.id === l.feed)?.name ?? '—') : '—';
+    return `
+      <h2>Вправа</h2>
+      <dl class="stats">
+        <dt>Тип <kbd>F</kbd></dt><dd>${DRILLS[this.drill].name}</dd>
+        <dt>Пауза <kbd>−</kbd><kbd>+</kbd></dt><dd>${fmt(this.rest, 1, ' с')}</dd>
+        <dt>Асист таймінгу <kbd>B</kbd></dt><dd>${on(this.assist.autoTiming)}</dd>
+        <dt>Авто-повернення <kbd>R</kbd></dt><dd>${on(this.assist.autoReturn)}</dd>
+        <dt>Авто split-step <kbd>Y</kbd></dt><dd>${on(this.autoSplit)}</dd>
+      </dl>
+      <h2>Останній удар</h2>
+      <dl class="stats">
+        <dt>Подача робота</dt><dd>${feedName}</dd>
+        <dt>Твій удар</dt><dd>${c ? SHOT_NAMES[c.shot] : '—'}</dd>
+        <dt>Таймінг</dt><dd>${c ? `<span class="${TIMING_LABEL[c.timing].cls}">${TIMING_LABEL[c.timing].text}</span>${c.timingError !== null ? ` (${c.timingError > 0 ? '+' : ''}${Math.round(c.timingError * 1000)} мс)` : ''}` : '—'}</dd>
+        <dt>Якість</dt><dd>${c ? `${Math.round(c.quality * 100)}%` : '—'}</dd>
+        <dt>Позиція тіла</dt><dd>${c ? `${Math.round((1 - c.positionError) * 100)}%` : '—'}</dd>
+        <dt>Баланс</dt><dd>${c ? `${Math.round(c.balance * 100)}%` : '—'}</dd>
+        <dt>Сила</dt><dd>${c ? `${Math.round(c.power * 100)}%` : '—'}</dd>
+        <dt>Швидкість</dt><dd>${c ? `${Math.round(c.speed * 3.6)} км/год` : '—'}</dd>
+        <dt>Split-step</dt><dd>${l ? splitLabel[l.split] : '—'}</dd>
+        <dt>Результат</dt><dd>${l ? OUTCOME_LABEL[l.outcome] : '—'}</dd>
+      </dl>
+      <h2>Сесія</h2>
+      <dl class="stats">
+        <dt>Повернув у корт</dt><dd>${t.returnedIn} / ${t.feeds} (${pct(t.returnedIn, t.feeds)})</dd>
+        <dt>Серія / рекорд</dt><dd>${t.streak} / ${t.best}</dd>
+        <dt>Perfect таймінг</dt><dd>${t.perfect} / ${t.contacts}</dd>
+        <dt>Середня якість</dt><dd>${t.contacts ? `${Math.round((t.qualitySum / t.contacts) * 100)}%` : '—'}</dd>
+      </dl>
+      <h2>Керування</h2>
+      <ul class="keys">
+        <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> рух; у момент удару — приціл (вліво/вправо, глибше/коротше)</li>
+        <li><kbd>J</kbd> Високий: clear, lift, висока подача</li>
+        <li><kbd>K</kbd> М'який: drop, net shot, block, коротка подача</li>
+        <li><kbd>L</kbd> Сильний: smash, kill, drive, flick</li>
+        <li><kbd>I</kbd> Плаский: attacking clear, drive, push</li>
+        <li>Утримуй — сила, відпусти — удар. Відпускай, коли волан підлітає до ракетки</li>
+        <li><kbd>U</kbd> slice (з drop над головою) · <kbd>O</kbd> обман (затримка удару)</li>
+        <li><kbd>Space</kbd> split-step · <kbd>Shift</kbd> випад / стрибок (jump smash)</li>
+        <li><kbd>V</kbd> зона досяжності</li>
+      </ul>
+      <p class="sub">Геймпад: A/B/X/Y — удари, LB slice, RB обман, RT split-step, LT стрибок.</p>`;
+  }
+}
