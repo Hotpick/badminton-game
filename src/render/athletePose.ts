@@ -138,6 +138,8 @@ const newFoot = (point: Vec3, yaw: number): Foot => ({ point, yaw, start: point,
 
 const ARM = 0.664;
 const SHAFT = 0.538;
+/** Тривалість ножиць на ударі з землі, с. */
+const KICK = 0.3;
 
 /** Один екземпляр на гравця. Зберігаємо тільки ритм кроків і опору, стан симуляції не змінюємо. */
 export class AthletePose {
@@ -166,6 +168,9 @@ export class AthletePose {
   private lungeStart = -1;
   private braking = 0;
   private sink = 0;
+  /** Початок ножиць (час контакту) і для якого контакту вже запам'ятали старт стоп. */
+  private kickAt = -1;
+  private kickFrom = -1;
 
   sample(p: PlayerState, alpha: number, shuttle: Vec3 | null, serving: boolean, hit: Hit | null, reaction: Reaction | null, interception: Interception | null = null, receiving = false): Pose {
     const local = (right = 0, forward = 0, up = 0) => v3(p.side * right, -p.side * forward, up);
@@ -221,6 +226,16 @@ export class AthletePose {
     const overheadGoal = !p.swing || p.swing.stroke === 'side' ? rear : 0;
     this.overhead += (overheadGoal - this.overhead) * (reset ? 1 : 1 - Math.exp(-8 * Math.max(0, dt)));
     const pivot = this.pivot;
+    // Відходячи назад, повертаємось лівим плечем до волана, що летить до нас:
+    // волан лівіше — розворот менший, правіше — більший.
+    let facing = 1;
+    if (shuttle && this.incoming) {
+      const rx = (shuttle.x - base.x) * p.side;
+      const fy = -(shuttle.y - base.y) * p.side;
+      const d = Math.hypot(rx, fy);
+      const ratio = clamp(Math.atan2(-fy, -rx) / (-Math.PI / 2), 0.55, 1.25);
+      facing = 1 + (ratio - 1) * smooth(0.8, 2, d) * smooth(0, 0.5, fy / Math.max(d, 1e-6));
+    }
     // Прийом подачі: ліва нога попереду, права позаду, коліна зігнуті, ракетка піднята перед собою.
     const readyGoal = receiving && p.mode === 'ground' && !p.swing ? 1 : 0;
     this.ready += (readyGoal - this.ready) * (reset ? 1 : 1 - Math.exp(-7 * Math.max(0, dt)));
@@ -260,7 +275,9 @@ export class AthletePose {
     const stroke = hit ? strokeFor(hit.point.z, base.z) : sw?.stroke ?? (jump ? 'overhead' : 'side');
     const high = !serve && stroke === 'overhead';
     const low = !serve && stroke === 'under';
-    const fore = hit?.forehand ?? sw?.forehand ?? true;
+    // Над головою з лівого боку б'ємо «через голову»: тіло боком, ліва нога попереду,
+    // як у форхенді, а не спиною до сітки.
+    const fore = high || (hit?.forehand ?? sw?.forehand ?? true);
     const sign = fore ? 1 : -1;
     const delay = sw?.deception ? SWING.deceptionDelay : 0;
     const swingTime = sw?.phase === 'swing' ? sw.t - delay : 0;
@@ -291,12 +308,13 @@ export class AthletePose {
     // Під час відступу відкриваємо стегна, при ударі плечі наздоганяють таз.
     // На виході в протилежний кут не розвертаємося на інший бік за один замах.
     const opposite = high ? smooth(0, 0.72, pivot * (fore ? 1 : -1)) : 0;
-    const windupYaw = (fore ? -0.96 : 1.34) * (1 - opposite) + 0.42 * pivot * opposite;
+    // У задній зоні замах над головою продовжує бічний розворот, а не скасовує його.
+    const windupYaw = (fore ? -0.96 + (high ? 0.45 * pivot * facing : 0) : 1.34) * (1 - opposite) + 0.42 * pivot * opposite;
     const turn = windupYaw * prep * coil + (fore ? 0.38 : 1.15) * contact
       + (fore ? 0.91 : -0.24) * finishWeight * coil;
     const reachYaw = 0.22 + 0.69 * Math.acos(clamp(ld.x * p.side, -1, 1));
     // Замах заміщує розворот під час відступу. Не додаємо два повні повороти.
-    const approachYaw = pivot * (1 - action) * (1 - lunge);
+    const approachYaw = pivot * facing * (1 - action) * (1 - lunge);
     const stepYaw = reachYaw * lunge;
     const hipsGoal = clamp(1.48 * approachYaw + 0.13 * pump + 0.66 * turn
       - 0.32 * scissors + stepYaw - 0.38 * ready, -1.55, 2.35);
@@ -314,7 +332,15 @@ export class AthletePose {
     const crouch = 0.104 * lunge + 0.213 * loadKnee + 0.105 * landing + 0.097 * impact + 0.064 * this.braking
       + 0.047 * (1 - p.balance) + 0.093 * deep * (1 - lunge) + 0.075 * ready;
     const bounce = 0.034 * (1 - 2 * beat * beat) * moving * stance + 0.008 * breath;
-    let hip = add(base, local(0.029 * pump, -0.038, 0.889 + bounce - crouch + 0.045 * air + 0.044 * win));
+    // Ножиці: удар над головою з землі в задній зоні (гравець боком). Ноги відриваються в момент
+    // контакту, права (задня) летить уперед, ліва назад; приземлення — права попереду.
+    if (reset) this.kickAt = -1;
+    const hitStart = hit ? now - hit.age : -1;
+    if (hit && high && hit.age < 0.05 && pivot < -0.4 && p.mode === 'ground' && this.kickAt !== hitStart) this.kickAt = hitStart;
+    const kickT = this.kickAt >= 0 ? (now - this.kickAt) / KICK : 2;
+    const kicking = kickT >= 0 && kickT < 1 && p.mode === 'ground';
+    const hop = kicking ? Math.sin(Math.PI * kickT) : 0;
+    let hip = add(base, local(0.029 * pump, -0.038, 0.889 + bounce - crouch + 0.045 * air + 0.044 * win + 0.05 * hop));
     hip = add(hip, ld, 0.065 * lunge + 0.112 * loadKnee);
     const hipL = sub(hip, hipAxis);
     const hipR = add(hip, hipAxis);
@@ -323,7 +349,10 @@ export class AthletePose {
     // Змінюємо їх тільки при перенесенні ноги, навіть коли гравець гальмує.
     const sockets = [hipL, hipR];
     const spread = 0.286 - 0.134 * moving + 0.156 * chasse + 0.078 * this.braking - 0.08 * ready;
-    const stanceYaw = clamp(hipYaw, -1.35, 1.35) * (1 - 0.75 * lunge);
+    // Над головою в задній зоні стопи лишаються в боковій стійці (ліва попереду),
+    // поки таз розкручується до контакту: удар іде над поставленими ногами.
+    const sideStance = high && p.mode === 'ground' && !hit ? Math.min(hipYaw, 1.48 * pivot * facing * (1 - lunge)) : hipYaw;
+    const stanceYaw = clamp(sideStance, -1.35, 1.35) * (1 - 0.75 * lunge);
     const across = local(Math.cos(stanceYaw), Math.sin(stanceYaw));
     const home = (s: number) => {
       const width = spread + (0.373 - spread) * split;
@@ -347,6 +376,19 @@ export class AthletePose {
         f.duration = 0;
       }
     }
+    if (kicking && this.kickFrom !== this.kickAt) {
+      this.kickFrom = this.kickAt;
+      for (const f of this.feet) {
+        f.start = f.point;
+        f.duration = 0;
+      }
+    }
+    if (!kicking && this.kickAt >= 0 && dt > 0) {
+      // Приземлились: стопи на підлозі, далі звичайні кроки.
+      this.kickAt = -1;
+      this.sinceStep = 0.1;
+      for (const f of this.feet) f.point = v3(f.point.x, f.point.y);
+    }
     if (landed) {
       this.launch = null;
       this.sinceStep = 0.275;
@@ -357,7 +399,7 @@ export class AthletePose {
     // Інтервал між кроками коротший за час переносу тільки під час бігу.
     const interval = 0.5 / frequency;
     const distance = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.y - b.y);
-    if (!airborne && !lunging && dt > 0 && !reset) {
+    if (!airborne && !lunging && !kicking && dt > 0 && !reset) {
       this.sinceStep += dt;
       const walking = speed > 0.12;
       if (this.sinceStep > 0.46 && walking) this.nextStep = lateral < -0.2 && !retreat ? 0 : 1;
@@ -404,6 +446,11 @@ export class AthletePose {
         const forward = smooth(0.55, 1, p.mode === 'jump' ? jump : split) * 0.052;
         point = lerp(start, add(tuck, velocity, forward), rise);
         swinging = point.z > 1e-6;
+      } else if (kicking) {
+        const target = add(home(s), local(0, s * 0.12));
+        point = lerp(f.start, target, smooth(0, 1, kickT));
+        point.z = (s > 0 ? 0.13 : 0.075) * hop;
+        swinging = true;
       } else if (lunging) {
         const leadFoot = s > 0;
         const land = leadFoot ? plantAt : 0.27;
