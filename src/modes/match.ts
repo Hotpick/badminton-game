@@ -180,6 +180,8 @@ export class MatchMode implements Mode {
 
     for (const e of this.world.drainEvents()) {
       if (e.type === 'contact') {
+        const id = idOf(e.side);
+        this.views[id].strike(this.world.players[id], e.contact, e.shot);
         this.shots++;
         if (this.phase === 'serve') {
           this.world.confine = [null, null];
@@ -215,6 +217,7 @@ export class MatchMode implements Mode {
     // Для подачі «правильне» поле приймача рахується до нарахування очка.
     const notices = awardPoint(this.match, winner);
     this.lastRally = { winner, reason, shots: this.shots };
+    this.views.forEach((view, i) => view.react(this.world.players[i], i === winner));
     this.stats.rallies++;
     this.stats.shots += this.shots;
     this.stats.longest = Math.max(this.stats.longest, this.shots);
@@ -239,11 +242,14 @@ export class MatchMode implements Mode {
   }
 
   render(alpha: number): void {
-    this.views[0].update(this.world.players[0], alpha);
-    this.views[1].update(this.world.players[1], alpha);
     const s = this.world.shuttle;
     const pos = s.phase === 'flight' ? lerp(s.prevPos, s.pos, alpha) : s.pos;
-    this.shuttleView.update(pos, s.vel, s.phase !== 'idle' || this.world.server !== null);
+    const visible = s.phase !== 'idle' || this.world.server !== null;
+    this.views.forEach((view, i) => {
+      const p = this.world.players[i];
+      view.update(p, alpha, visible ? pos : null, this.world.server === p.side);
+    });
+    this.shuttleView.update(pos, s.vel, visible);
 
     const g = this.overlay;
     g.clear();

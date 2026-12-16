@@ -1,7 +1,7 @@
 import { Container, Graphics } from 'pixi.js';
 import { GamepadController, MergedController } from '../input/gamepad';
 import { KeyboardController } from '../input/keyboard';
-import { Controller } from '../input/types';
+import { Controller, type ShotFamily } from '../input/types';
 import { lookAhead } from '../render/cameraRig';
 import { createNet } from '../render/court';
 import { P1_PALETTE, P2_PALETTE, PlayerView } from '../render/playerView';
@@ -9,7 +9,8 @@ import { ShuttleView } from '../render/shuttleView';
 import { COLORS, groundCircle, toScreen } from '../render/view';
 import { COURT, SIM_DT } from '../sim/constants';
 import { PLAYER, SplitGrade, gradeSplit, requestSplit } from '../sim/player';
-import { SHOT_NAMES, TimingGrade } from '../sim/shots';
+import { SHOT_NAMES, TimingGrade, type ShotType, strokeFor } from '../sim/shots';
+import { newSwing } from '../sim/swing';
 import { SHOT_PRESETS } from '../sim/shotPresets';
 import { solveShot } from '../sim/trajectory';
 import { lerp, v3 } from '../sim/vec3';
@@ -21,7 +22,15 @@ import type { PlayerSettings } from '../ui/settings';
 /** Що подає робот. */
 type DrillKind = 'mixed' | 'rear' | 'front' | 'defence' | 'serve';
 
-const DRILLS: Record<DrillKind, { name: string; shots: string[] }> = {
+const FEED_MOTION = {
+  'clear-def': ['clear', 'high'], 'clear-att': ['clear-att', 'high'],
+  'drop-slow': ['drop', 'soft'], 'drop-fast': ['drop-fast', 'soft'],
+  smash: ['smash', 'power'], 'smash-jump': ['smash-jump', 'power'],
+  drive: ['drive', 'flat'], net: ['net-shot', 'soft'], lift: ['lift', 'high'],
+} satisfies Record<string, [ShotType, ShotFamily]>;
+type Feed = keyof typeof FEED_MOTION;
+
+const DRILLS: Record<DrillKind, { name: string; shots: Feed[] }> = {
   mixed: { name: 'Змішаний', shots: ['clear-def', 'clear-att', 'drop-slow', 'drop-fast', 'net', 'lift', 'drive', 'smash'] },
   rear: { name: 'Задня зона', shots: ['clear-def', 'clear-att', 'lift'] },
   front: { name: 'Передня зона', shots: ['drop-slow', 'drop-fast', 'net'] },
@@ -97,7 +106,7 @@ export class HitDrill implements Mode {
   private phase: Phase = 'rest';
   private phaseTime = 0;
   private hitTime = 0;
-  private currentFeed = '';
+  private currentFeed: Feed | 'serve' = 'serve';
   private autoSplitDone = false;
   private contact: ContactEvent | null = null;
   private whiffed = false;
@@ -120,6 +129,7 @@ export class HitDrill implements Mode {
     this.ground.addChild(this.overlay, this.robotView.ground, this.playerView.ground, this.shuttleView.shadow);
     this.worldLayer.addChild(createNet(), this.robotView.container, this.playerView.container, this.shuttleView.container);
     this.robotView.showReach = false;
+    this.robotView.showPower = false;
     const robot = this.world.players[1];
     robot.pos = { x: 0, y: -4.5 };
     robot.prevPos = { ...robot.pos };
@@ -145,6 +155,7 @@ export class HitDrill implements Mode {
 
     for (const e of this.world.drainEvents()) {
       if (e.type === 'contact' && e.side === 1) {
+        this.playerView.strike(this.world.players[0], e.contact, e.shot);
         this.contact = e;
         const t = TIMING_LABEL[e.timing];
         toast([{ text: SHOT_NAMES[e.shot] }, { text: `${t.text} · ${Math.round(e.quality * 100)}% · ${Math.round(e.speed * 3.6)} км/год`, cls: t.cls }]);
@@ -199,6 +210,7 @@ export class HitDrill implements Mode {
   }
 
   private feed(): void {
+    if (this.currentFeed === 'serve') return;
     const p = SHOT_PRESETS.find((s) => s.id === this.currentFeed)!;
     const robot = this.world.players[1];
     const from = v3(robot.pos.x, robot.pos.y, p.contactZ);
@@ -208,6 +220,7 @@ export class HitDrill implements Mode {
       this.setPhase('rest');
       return;
     }
+    this.robotView.strike(robot, from, FEED_MOTION[this.currentFeed][0]);
     this.world.launch(from, sol.vel, -1);
     this.hitTime = this.world.time;
     this.setPhase('flight');
@@ -236,12 +249,37 @@ export class HitDrill implements Mode {
     this.onChange();
   }
 
+  // Робот запускає волан напряму, тому анімуємо його замах на копії стану.
+  private feederPose() {
+    const robot = this.world.players[1];
+    if (this.currentFeed === 'serve' || (this.phase !== 'windup' && this.phase !== 'flight')) return robot;
+    const t = this.phase === 'windup' ? this.phaseTime - WINDUP : this.phaseTime;
+    const preset = SHOT_PRESETS.find(s => s.id === this.currentFeed);
+    if (!preset || t > 0.3) return robot;
+    const display = { ...robot };
+    if (preset.id === 'smash-jump' && t >= -0.3) {
+      display.mode = 'jump';
+      display.modeTime = t + 0.3;
+      display.prevZ = display.z = Math.max(0, 0.45 - 5 * t * t);
+      display.vz = -10 * t;
+    }
+    if (t < 0) {
+      const swing = newSwing(FEED_MOTION[this.currentFeed][1]);
+      swing.swingAt = robot.time - t;
+      swing.t = Math.max(0, t + 0.32);
+      swing.power = swing.t / 0.32;
+      swing.stroke = strokeFor(preset.contactZ);
+      display.swing = swing;
+    }
+    return display;
+  }
+
   render(alpha: number): void {
-    this.playerView.update(this.world.players[0], alpha);
-    this.robotView.update(this.world.players[1], alpha);
     const s = this.world.shuttle;
     const pos = s.phase === 'flight' ? lerp(s.prevPos, s.pos, alpha) : s.pos;
     const visible = s.phase !== 'idle' || this.world.server !== null;
+    this.playerView.update(this.world.players[0], alpha, visible ? pos : null, this.world.server === 1);
+    this.robotView.update(this.feederPose(), alpha, visible ? pos : null, false);
     this.shuttleView.update(pos, s.vel, visible);
     this.drawOverlay();
   }

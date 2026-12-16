@@ -16,7 +16,7 @@ const stage = document.getElementById('stage')!;
 const panel = document.getElementById('panel')!;
 
 const app = new Application();
-await app.init({ width: VIEW_W, height: VIEW_H, background: COLORS.sky, antialias: false, resolution: 1 });
+await app.init({ width: VIEW_W, height: VIEW_H, background: COLORS.sky, antialias: false, resolution: 2 });
 stage.appendChild(app.canvas);
 
 /** Ціле масштабування pixel art під доступний простір. */

@@ -1,0 +1,165 @@
+import { describe, expect, it } from 'vitest';
+import { emptyInput } from '../input/types';
+import { createPlayer, stepPlayer } from '../sim/player';
+import { SHOT_NAMES, type ShotType } from '../sim/shots';
+import { newSwing } from '../sim/swing';
+import { v3 } from '../sim/vec3';
+import { AthletePose } from './athletePose';
+
+describe.each([1, -1] as const)('athlete on side %i', side => {
+  it.each(Object.keys(SHOT_NAMES) as ShotType[])('meets the shuttle on %s without modifying physics', shot => {
+    for (const forehand of [true, false]) {
+      const p = createPlayer(side);
+      const low = /lift|net|block/.test(shot);
+      const high = /smash|drop|clear|slice/.test(shot);
+      if (low) {
+        const input = { ...emptyInput(), explosivePressed: true, move: { x: 0, y: -side } };
+        for (let i = 0; i < 21; i++) stepPlayer(p, input, { autoReturn: false });
+        expect(p.mode).toBe('lunge');
+      }
+      p.swing = { ...newSwing('power'), phase: 'swing', contacted: true, forehand };
+      const point = v3(side * (forehand ? 0.4 : -0.4), p.pos.y - side * 0.6, low ? 0.27 : high ? 2.45 : 1.1);
+      const snapshot = structuredClone(p);
+      const model = new AthletePose();
+      const pose = model.sample(p, 1, point, false, { point, shot, age: 0, forehand }, null);
+      expect(pose.racketHead.x).toBeCloseTo(point.x, 5);
+      expect(pose.racketHead.y).toBeCloseTo(point.y, 5);
+      expect(pose.racketHead.z).toBeCloseTo(point.z, 5);
+      expect(p).toEqual(snapshot);
+    }
+  });
+
+  it('keeps joints finite through split, jump, braking and recovery', () => {
+    const p = createPlayer(side);
+    const model = new AthletePose();
+    for (let tick = 0; tick < 320; tick++) {
+      const input = emptyInput();
+      input.splitPressed = tick === 0;
+      input.explosivePressed = tick === 50 || tick === 210;
+      if (tick >= 130 && tick < 225) input.move.x = tick < 180 ? 1 : -1;
+      stepPlayer(p, input, { autoReturn: false });
+      const pose = model.sample(p, 0.5, null, false, null, null);
+      for (const value of Object.values(pose)) {
+        const coords = typeof value === 'number' ? [value] : Object.values(value);
+        expect(coords.every(Number.isFinite)).toBe(true);
+      }
+    }
+  });
+});
+
+describe('animation timing', () => {
+  it('freezes the pose on pause and raises the free hand after a win', () => {
+    const p = createPlayer(1);
+    p.time = 1;
+    const model = new AthletePose();
+    const ready = model.sample(p, 0.5, null, false, null, null);
+    expect(model.sample(p, 0.5, null, false, null, null)).toEqual(ready);
+    const win = model.sample(p, 0.5, null, false, null, { won: true, age: 0.4 });
+    const loss = model.sample(p, 0.5, null, false, null, { won: false, age: 0.4 });
+    expect(win.handL.z).toBeGreaterThan(ready.handL.z);
+    expect(loss.head.z).toBeLessThan(ready.head.z);
+  });
+
+  it('distinguishes a smash follow-through from a drop at the same contact', () => {
+    const p = createPlayer(1);
+    const point = v3(0.35, 3.2, 2.45);
+    const swing = (shot: ShotType) => new AthletePose().sample(p, 1, null, false, {
+      shot, point, age: 0.15, forehand: true,
+    }, null);
+    expect(swing('drop').racketHead.z - swing('smash').racketHead.z).toBeGreaterThan(0.4);
+  });
+});
+
+describe.each([1, -1] as const)('footwork on side %i', side => {
+  it.each([-1, 0, 1])('plants the racket foot through compression, direction %i', x => {
+    const p = createPlayer(side);
+    const model = new AthletePose();
+    const frames = Array.from({ length: 85 }, (_, i) => {
+      const input = emptyInput();
+      input.explosivePressed = i === 0;
+      if (!i) input.move = { x, y: -side * (x ? 0.25 : 1) };
+      stepPlayer(p, input, { autoReturn: false });
+      return model.sample(p, 1, null, false, null, null);
+    });
+    const plant = frames[26].footR;
+    expect(frames[13].footR.z).toBeGreaterThan(0.1);
+    for (const { footR } of frames.slice(26, 45)) {
+      expect(footR.z).toBeCloseTo(0);
+      expect(Math.hypot(footR.x - plant.x, footR.y - plant.y)).toBeLessThan(0.025);
+    }
+    expect(frames[33].hipR.z).toBeLessThan(frames[26].hipR.z);
+    expect(frames[61].footR.z).toBeGreaterThan(0.06);
+    expect(frames[84].hipR.z).toBeGreaterThan(0.84);
+  });
+
+  it.each([-1, 0, 1])('keeps the racket shoulder back on every retreat and squares up after stopping, direction %i', x => {
+    const p = createPlayer(side);
+    const model = new AthletePose();
+    for (let i = 0; i < 145; i++) {
+      const input = emptyInput();
+      if (i < 65) input.move = { x: x * side, y: side };
+      stepPlayer(p, input, { autoReturn: false });
+      const pose = model.sample(p, 1, null, false, null, null);
+      if (i === 64) {
+        expect(pose.chestYaw).toBeLessThan(-1);
+        expect((pose.shR.y - pose.shL.y) * side).toBeGreaterThan(0.25);
+        expect((pose.hipR.y - pose.hipL.y) * side).toBeGreaterThan(0.15);
+      }
+      if (i === 144) expect(Math.abs(pose.chestYaw)).toBeLessThan(0.1);
+    }
+  });
+});
+
+describe.each([1, -1] as const)('rear court rotation on side %i', side => {
+  it.each([-1, 1])('keeps hips and shoulders together during a scissor jump into corner %i', corner => {
+    for (const forehand of [true, false]) {
+      const p = createPlayer(side);
+      const model = new AthletePose();
+      let previous = 0, previousHip = 0, maxTwist = 0, maxStep = 0;
+      for (let tick = 0; tick < 210; tick++) {
+        const input = emptyInput();
+        if (tick <= 62) input.move = { x: corner * side, y: side };
+        input.explosivePressed = tick === 62;
+        stepPlayer(p, input, { autoReturn: false });
+        if (tick >= 42 && tick < 98) {
+          p.swing = { ...newSwing('power'), stroke: 'overhead', forehand, t: (tick - 42) / 120, power: 0.9 };
+        } else p.swing = null;
+        const point = v3(p.pos.x + (forehand ? 0.34 : -0.34) * side, p.pos.y - 0.4 * side, 2.85);
+        const hit = tick >= 98 ? { point, age: (tick - 98) / 120, forehand, shot: 'smash-jump' as const } : null;
+        const pose = model.sample(p, 1, point, false, hit, null);
+        const hip = Math.atan2((pose.hipL.y - pose.hipR.y) * side, (pose.hipR.x - pose.hipL.x) * side);
+        maxTwist = Math.max(maxTwist, Math.abs(pose.chestYaw - hip));
+        maxStep = Math.max(maxStep, Math.abs(pose.chestYaw - previous), Math.abs(hip - previousHip));
+        previous = pose.chestYaw;
+        previousHip = hip;
+        if (tick === 98) expect(pose.racketHead).toEqual(point);
+      }
+      expect(maxTwist).toBeLessThan(0.62);
+      expect(maxStep).toBeLessThan(0.14);
+      expect(Math.abs(previous)).toBeLessThan(0.1);
+    }
+  });
+});
+
+describe.each([1, -1] as const)('free arm on side %i', side => {
+  it.each([0, 0.8])('keeps the wrist ahead of the elbow in a left lunge, forward component %s', forward => {
+    const p = createPlayer(side);
+    const model = new AthletePose();
+    for (let tick = 0; tick < 85; tick++) {
+      const input = emptyInput();
+      input.explosivePressed = tick === 0;
+      if (!tick) input.move = { x: -side, y: -forward * side };
+      stepPlayer(p, input, { autoReturn: false });
+      const point = v3(p.pos.x - 0.7 * side, p.pos.y - 0.4 * side, 0.35);
+      const hit = tick < 30 ? null : { point, age: (tick - 30) / 120, shot: 'lift' as const, forehand: false };
+      const { shL, elbowL, handL, chestYaw, racketHead } = model.sample(p, 1, point, false, hit, null);
+      const dx = handL.x - elbowL.x, dy = handL.y - elbowL.y;
+      expect(Math.hypot(dx, dy, handL.z - elbowL.z)).toBeCloseTo(0.348, 4);
+      if (tick >= 22 && tick <= 50) {
+        expect(-side * (dx * Math.sin(chestYaw) + dy * Math.cos(chestYaw))).toBeGreaterThan(0.15);
+        expect(elbowL.z).toBeLessThan(shL.z);
+      }
+      if (tick === 30) expect(racketHead).toEqual(point);
+    }
+  });
+});

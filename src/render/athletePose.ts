@@ -1,0 +1,579 @@
+import { GRAVITY, SIM_DT } from '../sim/constants';
+import { PLAYER, type PlayerState } from '../sim/player';
+import { type ShotType, strokeFor } from '../sim/shots';
+import { SWING, type Swing } from '../sim/swing';
+import { len, lerp, v3, type Vec3 } from '../sim/vec3';
+
+export interface Pose {
+  hipL: Vec3; hipR: Vec3;
+  kneeL: Vec3; kneeR: Vec3;
+  footL: Vec3; footR: Vec3;
+  toeDirL: Vec3; toeDirR: Vec3;
+  shL: Vec3; shR: Vec3;
+  elbowL: Vec3; elbowR: Vec3;
+  handL: Vec3; handR: Vec3;
+  head: Vec3; racketHead: Vec3;
+  gazeX: number; gazeZ: number; chestYaw: number; toeL: number; toeR: number; heel: number;
+}
+
+type Hit = { point: Vec3; shot: ShotType; age: number; forehand: boolean };
+type Reaction = { won: boolean; age: number };
+type Offset = [right: number, forward: number, up: number];
+
+const clamp = (x: number, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, x));
+const smooth = (a: number, b: number, x: number) => {
+  const t = clamp((x - a) / (b - a));
+  return t * t * (3 - 2 * t);
+};
+const add = (a: Vec3, b: Vec3, k = 1) => v3(a.x + b.x * k, a.y + b.y * k, a.z + b.z * k);
+const sub = (a: Vec3, b: Vec3) => add(a, b, -1);
+const scale = (v: Vec3, k: number) => v3(v.x * k, v.y * k, v.z * k);
+const dot = (a: Vec3, b: Vec3) => a.x * b.x + a.y * b.y + a.z * b.z;
+const unit = (v: Vec3) => scale(v, 1 / Math.max(1e-8, len(v)));
+const limit = (v: Vec3, d: number) => scale(v, Math.min(1, d / Math.max(1e-8, len(v))));
+
+// Поворот у площині двох напрямків без ривка, коли вони протилежні.
+function turnToward(from: Vec3, to: Vec3, radians: number): Vec3 {
+  const projection = clamp(dot(from, to), -1, 1);
+  if (radians >= Math.PI || projection >= Math.cos(radians)) return to;
+  let tangent = add(to, from, -projection);
+  if (len(tangent) < 1e-6) {
+    tangent = Math.abs(from.z) < 0.9 ? v3(-from.y, from.x, 0) : v3(from.z, 0, -from.x);
+  }
+  return add(scale(from, Math.cos(radians)), unit(tangent), Math.sin(radians));
+}
+
+type Arm = { upper: Vec3; lower: Vec3 };
+
+// Коли кисть проходить поблизу плеча, розв'язок для ліктя може змінити бік.
+// Обмежуємо швидкість обох сегментів і згин ліктя, зберігаючи довжину кісток.
+function poseArm(shoulder: Vec3, elbow: Vec3, hand: Vec3, prev: Arm | null, dt: number, speed: number) {
+  let upper = unit(sub(elbow, shoulder));
+  let lower = unit(sub(hand, elbow));
+  if (prev) {
+    upper = turnToward(prev.upper, upper, speed * dt);
+    lower = turnToward(prev.lower, turnToward(upper, lower, 2.48), speed * 1.28 * dt);
+  }
+  lower = turnToward(upper, lower, 2.48);
+  const joint = add(shoulder, upper, 0.325);
+  return { upper, lower, elbow: joint, hand: add(joint, lower, 0.348) };
+}
+
+// Два сегменти фіксованої довжини. Полюс задає площину згину коліна, ліктя або зап'ястка.
+function joint(a: Vec3, b: Vec3, pole: Vec3, upper: number, lower: number): Vec3 {
+  const delta = sub(b, a);
+  const d = Math.max(0.001, len(delta));
+  const axis = scale(delta, 1 / d);
+  const along = clamp((d * d + upper * upper - lower * lower) / (2 * d), -upper, upper);
+  let bend = add(pole, axis, -dot(pole, axis));
+  if (len(bend) < 0.0001) bend = Math.abs(axis.z) < 0.9 ? v3(-axis.y, axis.x, 0) : v3(1);
+  return add(add(a, axis, along), unit(bend), Math.sqrt(Math.max(0, upper * upper - along * along)));
+}
+
+// Координати відносно правого плеча. Напрямок стрижня окремий від кисті:
+// у коротких ударах кисть зупиняється майже одразу, обід продовжує рух.
+type Finish = {
+  coil: number;
+  duration: number;
+  hand: Offset;
+  shaft: Offset;
+};
+const finish = (coil: number, duration: number, hand: Offset, shaft: Offset): Finish =>
+  ({ coil, duration, hand, shaft });
+
+const FINISH: Record<ShotType, Finish> = {
+  clear:           finish(0.89, 0.167, [-0.38, 0.42, 0.04], [-0.78, 0.55, -0.22]),
+  'clear-att':     finish(0.8,  0.138, [-0.29, 0.49,-0.09], [-0.57, 0.73, -0.42]),
+  lift:            finish(0.62, 0.175, [ 0.05, 0.52, 0.23], [-0.14, 0.48,  0.86]),
+  'lift-att':      finish(0.48, 0.126, [ 0.16, 0.55, 0.05], [ 0.04, 0.85,  0.52]),
+  drop:            finish(0.72, 0.154, [ 0.02, 0.49, 0.23], [-0.22, 0.95, -0.12]),
+  'drop-fast':     finish(0.81, 0.127, [-0.13, 0.52, 0.06], [-0.28, 0.84, -0.52]),
+  'slice-drop':    finish(0.82, 0.146, [-0.42, 0.35, 0.12], [-0.94, 0.24, -0.31]),
+  'reverse-slice': finish(0.76, 0.151, [ 0.31, 0.45, 0.14], [ 0.82, 0.49, -0.41]),
+  smash:           finish(1.0,  0.144, [-0.47, 0.27,-0.31], [-0.69, 0.08, -0.74]),
+  'smash-half':    finish(0.78, 0.123, [-0.26, 0.48,-0.21], [-0.42, 0.53, -0.79]),
+  'smash-stick':   finish(0.53, 0.084, [ 0.07, 0.51, 0.16], [ 0.12, 0.66, -0.75]),
+  'smash-jump':    finish(1.1,  0.151, [-0.48, 0.15,-0.37], [-0.82,-0.37, -0.61]),
+  drive:           finish(0.56, 0.108, [-0.27, 0.51,-0.03], [-0.72, 0.67,  0.11]),
+  push:            finish(0.28, 0.115, [ 0.04, 0.55,-0.12], [-0.09, 0.99,  0.17]),
+  block:           finish(0.14, 0.081, [ 0.16, 0.33,-0.21], [ 0.19, 0.59,  0.77]),
+  'net-shot':      finish(0.16, 0.121, [ 0.13, 0.57,-0.27], [ 0.38, 0.89,  0.23]),
+  'cross-net':     finish(0.22, 0.134, [-0.18, 0.51,-0.19], [-0.86, 0.49,  0.16]),
+  'net-kill':      finish(0.43, 0.078, [ 0.02, 0.48,-0.18], [-0.13, 0.63, -0.75]),
+  'serve-short':   finish(0.13, 0.095, [ 0.26, 0.33,-0.115], [-0.78, 0.51, -0.34]),
+  'serve-high':    finish(0.74, 0.201, [-0.22, 0.44, 0.33], [-0.57, 0.21,  0.81]),
+  'serve-flick':   finish(0.29, 0.116, [ 0.18, 0.48,-0.15], [-0.45, 0.59,  0.71]),
+  'serve-drive':   finish(0.34, 0.099, [ 0.22, 0.56,-0.21], [-0.38, 0.91,  0.04]),
+  frame:           finish(0.35, 0.071, [ 0.31, 0.22,-0.39], [ 0.87,-0.13, -0.52]),
+};
+
+// До контакту відомі лише сім'я, висота і заряд. Після контакту використовуємо фактичний удар.
+function anticipate(sw: Swing | null, serving: boolean, front: boolean, jumping: boolean): ShotType {
+  if (serving) {
+    if (!sw) return 'serve-short';
+    return ({ high: 'serve-high', flat: 'serve-drive', soft: 'serve-short', power: 'serve-flick' } as const)[sw.family];
+  }
+  if (!sw) return jumping ? 'smash-jump' : 'drive';
+  switch (sw.family) {
+    case 'high': return sw.stroke === 'under' || (front && sw.stroke === 'side') ? 'lift' : 'clear';
+    case 'flat': return sw.stroke === 'overhead' ? 'clear-att' : front ? 'push' : sw.stroke === 'under' ? 'lift-att' : 'drive';
+    case 'soft': return sw.stroke === 'overhead' ? (sw.power > 0.55 ? 'drop-fast' : 'drop') : front ? 'net-shot' : 'block';
+    case 'power':
+      if (sw.stroke === 'under') return 'lift-att';
+      if (front) return 'net-kill';
+      if (sw.stroke === 'side') return 'drive';
+      return jumping ? 'smash-jump' : sw.power < 0.25 ? 'smash-stick' : sw.power < 0.6 ? 'smash-half' : 'smash';
+  }
+}
+
+type Foot = {
+  point: Vec3;
+  yaw: number;
+  start: Vec3;
+  duration: number;
+  elapsed: number;
+};
+const newFoot = (point: Vec3, yaw: number): Foot => ({ point, yaw, start: point, duration: 0, elapsed: 0 });
+
+const ARM = 0.664;
+const SHAFT = 0.538;
+
+/** Один екземпляр на гравця. Зберігаємо тільки ритм кроків і опору, стан симуляції не змінюємо. */
+export class AthletePose {
+  private lastTime = -1;
+  private lastBase = v3();
+  private velocity = v3();
+  private phase = 0;
+  private pivot = 0;
+  private racketAxis = v3(0, 0, 1);
+  private left: Arm | null = null;
+  private right: Arm | null = null;
+  private lean = v3();
+  private roll = 0;
+  private pelvis = 0;
+  private chest = 0;
+  private feet: Foot[] = [];
+  private nextStep = 1;
+  private sinceStep = 0;
+  private launch: Vec3 | null = null;
+  private lungeStart = -1;
+  private braking = 0;
+
+  sample(p: PlayerState, alpha: number, shuttle: Vec3 | null, serving: boolean, hit: Hit | null, reaction: Reaction | null): Pose {
+    const local = (right = 0, forward = 0, up = 0) => v3(p.side * right, -p.side * forward, up);
+    const base = lerp(v3(p.prevPos.x, p.prevPos.y, p.prevZ), v3(p.pos.x, p.pos.y, p.z), alpha);
+    const now = p.time - (1 - alpha) * SIM_DT;
+    const dt = now - this.lastTime;
+    const speed = Math.hypot(p.vel.x, p.vel.y);
+    const velocity = v3(p.vel.x, p.vel.y);
+    const reset = this.lastTime < 0 || dt < 0 || dt > 0.15 || len(sub(base, this.lastBase)) > 1.1;
+    const frequency = 1.18 + Math.min(speed, 5) * 0.26;
+    if (reset) {
+      this.phase = 0;
+      this.pivot = 0;
+      this.feet = [];
+      this.launch = null;
+      this.sinceStep = 1;
+      this.lungeStart = -1;
+      this.velocity = velocity;
+      this.braking = 0;
+    } else if (dt > 0) {
+      const decel = clamp((len(this.velocity) - speed) / 0.85);
+      this.braking += (decel - this.braking) * (1 - Math.exp(-dt * 22));
+      this.velocity = lerp(this.velocity, velocity, 1 - Math.exp(-dt * 18));
+      this.phase = (this.phase + dt * frequency * smooth(0, 0.46, len(this.velocity))) % 1;
+    }
+    this.lastTime = now;
+    this.lastBase = base;
+
+    const motion = len(this.velocity);
+    const moving = smooth(0.06, 1.3, motion);
+    const run = clamp(motion / 4.7);
+    const direction = unit(this.velocity);
+    const lateral = direction.x * p.side;
+    // Перший крок відкриває таз. На прямому відході правша відводить праве плече.
+    const retreat = smooth(0.22, 0.72, direction.y * p.side) * moving;
+    const desired = p.mode === 'ground' ? -retreat : 0;
+    const rate = p.mode === 'jump' ? 5 : 12;
+    this.pivot += (desired - this.pivot) * (reset ? 1 : 1 - Math.exp(-rate * Math.max(0, dt)));
+    const pivot = this.pivot;
+    const sideways = Math.abs(pivot);
+    const chasse = smooth(0.56, 0.88, Math.abs(lateral)) * moving;
+    const beat = Math.cos((this.phase - 0.16) * Math.PI * 2);
+    const breath = Math.sin(now * 3.65 + p.side) * (1 - run);
+    const mt = Math.max(0, p.modeTime - (1 - alpha) * SIM_DT);
+    const recovering = p.mode === 'recover';
+    const lunging = p.mode === 'lunge' || (recovering && p.modeDuration === PLAYER.lungeRecover);
+    const elapsed = lunging ? mt + (recovering ? PLAYER.lungeTime : 0) : 0;
+    const plantAt = 0.215;
+    const lunge = smooth(0, 0.254, elapsed) * (1 - smooth(0.33, 0.68, elapsed));
+    const loadKnee = smooth(0.105, 0.282, elapsed) * (1 - smooth(0.34, 0.595, elapsed));
+    const ld = v3(p.lungeDir.x, p.lungeDir.y);
+    const jumpTime = 2 * PLAYER.jumpVz / GRAVITY;
+    const jump = p.mode === 'jump' ? clamp(mt / jumpTime) : 0;
+    const air = Math.sin(jump * Math.PI);
+    const scissors = Math.sin(2 * Math.PI * jump);
+    const landing = recovering && p.modeDuration === PLAYER.jumpRecover ? Math.sin(Math.PI * clamp(mt / PLAYER.jumpRecover)) : 0;
+    const loaded = clamp(p.loaded / PLAYER.loadedTime);
+    const split = p.mode === 'split' ? smooth(0, 0.14, mt) : loaded;
+    const stance = 1 - Math.max(lunge, air, split, landing);
+    const pump = beat * moving * stance;
+    const emote = reaction ? smooth(0.045, 0.31, reaction.age) * (1 - smooth(1.35, 1.75, reaction.age)) : 0;
+    const win = reaction?.won ? emote : 0;
+    const loss = emote - win;
+    const fist = win * Math.sin(smooth(0.12, 0.62, reaction?.age ?? 0) * Math.PI);
+
+    if (hit && (hit.age >= 0.45 || hit.age < 0)) hit = null;
+    const sw = p.swing;
+    if (sw?.phase === 'charge' && hit && hit.age > 0) hit = null;
+    const shot = hit?.shot ?? anticipate(sw, serving, Math.abs(base.y) < 2.3, jump > 0);
+    const spec = FINISH[shot];
+    const serve = shot.startsWith('serve-');
+    const stroke = hit ? strokeFor(hit.point.z, base.z) : sw?.stroke ?? (jump ? 'overhead' : 'side');
+    const high = !serve && stroke === 'overhead';
+    const low = !serve && stroke === 'under';
+    const fore = hit?.forehand ?? sw?.forehand ?? true;
+    const sign = fore ? 1 : -1;
+    const delay = sw?.deception ? SWING.deceptionDelay : 0;
+    const swingTime = sw?.phase === 'swing' ? sw.t - delay : 0;
+    // Вікно контакту відкривається вже на наступному кроці після відпуску.
+    const lead = sw?.swingAt != null ? 0.036 + Math.min(0.041, sw.swingAt - sw.releasedAt) : 0;
+    const follow = hit ? 1 - Math.pow(1 - clamp(hit.age / spec.duration), 2) :
+      sw?.phase === 'recover' ? 1 : smooth(0.07, SWING.windowEnd, swingTime);
+    const release = hit ? 1 : sw?.phase === 'recover' ? 1 :
+      sw?.phase === 'charge' && sw.swingAt !== null ? smooth(-lead, 0.044, p.time - sw.swingAt - delay) :
+      sw?.phase === 'swing' ? smooth(-lead, 0.044, swingTime) : 0;
+    const recover = hit ? smooth(spec.duration * 0.86, 0.275 + 0.15 * spec.coil, hit.age) :
+      sw?.phase === 'recover' ? smooth(0, SWING.recover, sw.t) : 0;
+    const load = hit ? 1 : sw?.phase === 'charge' ? Math.max(release, smooth(0, 0.125, sw.t)) : sw ? 1 : air * 0.88;
+    const action = (serving ? 1 : load) * (1 - recover);
+    const coil = spec.coil * (sw?.phase === 'charge' ? 0.78 + 0.22 * sw.power : 1);
+    const prep = action * (1 - release);
+    const contact = action * release * (1 - follow);
+    const finishWeight = action * follow;
+    const target = hit?.point ?? shuttle;
+    const focus = shuttle ?? target;
+    const look = focus ? sub(focus, add(base, v3(0, 0, 1.64))) : local(0, 1);
+    const gazeX = clamp(look.x / Math.max(0.65, Math.hypot(look.x, look.y)), -1, 1) * (1 - emote);
+    const gazeZ = clamp(look.z / Math.max(0.55, len(look)), -1, 1) * (1 - emote) + 0.45 * win - 0.95 * loss;
+
+    // Під час відступу відкриваємо стегна, при ударі плечі наздоганяють таз.
+    // На виході в протилежний кут не розвертаємося на інший бік за один замах.
+    const opposite = high ? smooth(0, 0.72, pivot * (fore ? 1 : -1)) : 0;
+    const windupYaw = (fore ? -0.96 : 1.34) * (1 - opposite) + 0.42 * pivot * opposite;
+    const turn = windupYaw * prep * coil + (fore ? 0.38 : 1.15) * contact
+      + (fore ? 0.91 : -0.24) * finishWeight * coil;
+    const reachYaw = 0.22 + 0.69 * Math.acos(clamp(ld.x * p.side, -1, 1));
+    // Замах заміщує розворот під час відступу. Не додаємо два повні повороти.
+    const approachYaw = pivot * (1 - action) * (1 - lunge);
+    const stepYaw = reachYaw * lunge;
+    const hipsGoal = clamp(1.48 * approachYaw + 0.13 * pump + 0.66 * turn
+      - 0.32 * scissors + stepYaw, -1.55, 2.35);
+    const chestGoal = 1.32 * approachYaw - 0.12 * pump + turn - 0.21 * scissors
+      - 0.13 * gazeX * p.side + stepYaw * (0.78 - 0.32 * action);
+    // Відштовхування починається тазом. Плечі можуть випередити його під час
+    // удару, але залишаються в межах одного повороту й не стрибають між кадрами.
+    const rotate = (previous: number, goal: number, rate: number) => reset ? goal :
+      previous + clamp(goal - previous, -rate * dt, rate * dt);
+    const hipYaw = this.pelvis = rotate(this.pelvis, hipsGoal, 11.5);
+    const chestYaw = this.chest = rotate(this.chest, clamp(chestGoal, hipYaw - 0.55, hipYaw + 0.55), 15);
+    const hipAxis = local(Math.cos(hipYaw) * 0.121, Math.sin(hipYaw) * 0.121, -0.018 * pump);
+    const deep = target ? smooth(1.12, 0.12, target.z - base.z) * contact : 0;
+    const impact = loaded * smooth(0, 0.047, (1 - loaded) * PLAYER.loadedTime);
+    const crouch = 0.104 * lunge + 0.213 * loadKnee + 0.105 * landing + 0.097 * impact + 0.064 * this.braking
+      + 0.047 * (1 - p.balance) + 0.093 * deep * (1 - lunge);
+    const bounce = 0.034 * (1 - 2 * beat * beat) * moving * stance + 0.008 * breath;
+    let hip = add(base, local(0.029 * pump, -0.038, 0.889 + bounce - crouch + 0.045 * air + 0.044 * win));
+    hip = add(hip, ld, 0.065 * lunge + 0.112 * loadKnee);
+    const hipL = sub(hip, hipAxis);
+    const hipR = add(hip, hipAxis);
+
+    // Кожна стопа зберігає і точку опори на корті, і напрямок носка.
+    // Змінюємо їх тільки при перенесенні ноги, навіть коли гравець гальмує.
+    const sockets = [hipL, hipR];
+    const spread = 0.286 - 0.134 * moving + 0.156 * chasse + 0.078 * this.braking;
+    const stanceYaw = clamp(hipYaw, -1.35, 1.35) * (1 - 0.75 * lunge);
+    const across = local(Math.cos(stanceYaw), Math.sin(stanceYaw));
+    const home = (s: number) => {
+      const width = spread + (0.373 - spread) * split;
+      const stagger = 0.048 * (1 - moving) + 0.126 * (serve ? action : 0);
+      return add(add(base, across, s * width), local(0, s * stagger));
+    };
+    const heading = (s: number) => s * (0.32 + 0.14 * split) - 0.83 * stanceYaw + 0.19 * lateral * moving;
+    if (!this.feet.length) {
+      this.feet = [-1, 1].map(s => newFoot(home(s), heading(s)));
+      this.nextStep = lateral < 0 && !retreat ? 0 : 1;
+    }
+    const airborne = p.mode === 'jump' || p.mode === 'split';
+    const takeoff = airborne && !this.launch;
+    const landed = !airborne && this.launch !== null;
+    const firstLunge = lunging && Math.abs(now - elapsed - this.lungeStart) > 0.04;
+    if (firstLunge) this.lungeStart = now - elapsed;
+    if (takeoff || firstLunge) {
+      this.launch = takeoff ? base : null;
+      for (const f of this.feet) {
+        f.start = f.point;
+        f.duration = 0;
+      }
+    }
+    if (landed) {
+      this.launch = null;
+      this.sinceStep = 0.275;
+      this.nextStep = lateral < 0 ? 1 : 0;
+      for (const f of this.feet) f.point = v3(f.point.x, f.point.y);
+    }
+
+    // Інтервал між кроками коротший за час переносу тільки під час бігу.
+    const interval = 0.5 / frequency;
+    const distance = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.y - b.y);
+    if (!airborne && !lunging && dt > 0 && !reset) {
+      this.sinceStep += dt;
+      const walking = speed > 0.12;
+      if (this.sinceStep > 0.46 && walking) this.nextStep = lateral < -0.2 && !retreat ? 0 : 1;
+      const next = this.feet[this.nextStep];
+      const s = this.nextStep ? 1 : -1;
+      const gather = (f: Foot, side: number) =>
+        distance(f.point, home(side)) > 0.095 || Math.abs(f.yaw - heading(side)) > 0.55;
+      if (!walking && !gather(next, s) && gather(this.feet[1 - this.nextStep], -s)) this.nextStep = 1 - this.nextStep;
+      for (const i of [this.nextStep, 1 - this.nextStep]) {
+        const f = this.feet[i];
+        if (f.duration > 0) continue;
+        const far = distance(f.point, sockets[i]) > 0.405;
+        const due = i === this.nextStep && (walking ? this.sinceStep >= interval :
+          this.sinceStep >= 0.18 && gather(f, i ? 1 : -1));
+        if (!due && !far) continue;
+        // Після приземлення спершу робимо короткий крок. Якщо опорна нога
+        // вже повністю витягнута, інша має швидше закінчити перенос.
+        const other = this.feet[1 - i];
+        const remaining = other.duration - other.elapsed;
+        if (remaining > 0.088) {
+          const ratio = 0.088 / remaining;
+          other.elapsed *= ratio;
+          other.duration *= ratio;
+        }
+        f.elapsed = 0;
+        f.duration = landed ? 0.145 : walking ? interval * (0.69 + 0.47 * run) : 0.157;
+        this.sinceStep = landed ? 0.102 : 0;
+        this.nextStep = 1 - i;
+        break;
+      }
+    }
+
+    const place = (i: number, s: number) => {
+      const f = this.feet[i];
+      const socket = sockets[i];
+      if (!reset && dt === 0) return f.point;
+      let point = f.point;
+      let yaw = heading(s);
+      let swinging = false;
+      if (airborne) {
+        const rise = smooth(0, p.mode === 'jump' ? 0.16 : 0.125, mt);
+        const start = add(f.start, sub(base, this.launch ?? base));
+        const tuck = add(home(s), local(0, -s * 0.34 * scissors, air * (0.19 - s * 0.065)));
+        const forward = smooth(0.55, 1, p.mode === 'jump' ? jump : split) * 0.052;
+        point = lerp(start, add(tuck, velocity, forward), rise);
+        swinging = point.z > 1e-6;
+      } else if (lunging) {
+        const leadFoot = s > 0;
+        const land = leadFoot ? plantAt : 0.27;
+        const releaseAt = leadFoot ? 0.43 : 0.335;
+        const returnAt = leadFoot ? 0.64 : 0.535;
+        const progress = smooth(leadFoot ? 0 : 0.026, land, elapsed);
+        if (elapsed < land || firstLunge || elapsed - dt < land) {
+          // Задня нога відштовхується, відривається від підлоги й стає
+          // на носок. Її опора, як і передня п'ята, не їде разом із тазом.
+          const lane = add(base, v3(-ld.y, ld.x), s * 0.133);
+          const target = add(lane, ld, leadFoot ? 0.805 : -0.726);
+          point = lerp(f.start, target, progress);
+          point.z += (leadFoot ? 0.151 : 0.085) * Math.sin(Math.PI * progress);
+          yaw = Math.atan2(ld.x * p.side, -ld.y * p.side) - (leadFoot ? 0 : 1.48);
+          swinging = progress > 0;
+        } else if (elapsed > releaseAt && elapsed - dt < returnAt) {
+          if (elapsed - dt <= releaseAt) f.start = f.point;
+          const gather = smooth(releaseAt, returnAt, elapsed);
+          const ready = add(base, local(s * 0.286, s * 0.048));
+          point = lerp(f.start, lerp(ready, home(s), moving * gather), gather);
+          point.z += (leadFoot ? 0.106 : 0.072) * Math.sin(Math.PI * gather);
+          if (!leadFoot && gather < 0.16) yaw = f.yaw;
+          swinging = true;
+        }
+        this.sinceStep = 0.135;
+        this.nextStep = 0;
+      } else if (f.duration > 0) {
+        // Прогнозуємо приземлення за швидкістю гравця. Після зміни напрямку
+        // переплановуємо лише решту дуги, не пересуваючи точку відштовхування.
+        const prev = smooth(0, f.duration, f.elapsed);
+        f.elapsed = Math.min(f.duration, f.elapsed + dt);
+        const t = f.elapsed / f.duration;
+        const progress = smooth(0, 1, t);
+        const ahead = f.duration - f.elapsed + 0.059;
+        const target = add(home(s), velocity, ahead);
+        point = lerp(f.point, target, (progress - prev) / Math.max(1e-8, 1 - prev));
+        // У приставному кроці задня стопа наближається до передньої,
+        // але не перетинає її. Для обмеження рухаємо лише підняту ногу.
+        const other = this.feet[1 - i];
+        if (chasse > 0) {
+          const gap = (point.x - other.point.x) * p.side * s;
+          point.x += Math.max(0, 0.192 * chasse - gap) * p.side * s * chasse;
+        }
+        point.z = (0.068 + 0.102 * run - 0.046 * chasse) * Math.sin(Math.PI * t) ** 1.35;
+        if (t >= 1) f.duration = 0;
+        swinging = true;
+      }
+
+      if (swinging) {
+        // Запас згину перед приземленням. Після контакту коригуємо висоту
+        // таза, а не позицію взуття.
+        const reach = Math.sqrt(Math.max(0.001, 0.955 ** 2 - (point.z - socket.z) ** 2));
+        const horizontal = limit(v3(point.x - socket.x, point.y - socket.y), reach);
+        point = v3(socket.x + horizontal.x, socket.y + horizontal.y, Math.max(0, point.z));
+        f.yaw = rotate(f.yaw, yaw, 13);
+      }
+      f.point = point;
+      return point;
+    };
+    const footL = place(0, -1);
+    const footR = place(1, 1);
+    const ceiling = (h: Vec3, f: Vec3) => f.z + Math.sqrt(Math.max(0, 0.959 ** 2 - distance(h, f) ** 2));
+    const compress = Math.max(0, hipL.z - ceiling(hipL, footL), hipR.z - ceiling(hipR, footR));
+    hip.z -= compress;
+    hipL.z -= compress;
+    hipR.z -= compress;
+    const toeDir = (f: Foot) => local(Math.sin(f.yaw), Math.cos(f.yaw));
+    const toeDirL = toeDir(this.feet[0]);
+    const toeDirR = toeDir(this.feet[1]);
+    const kneeL = joint(hipL, footL, toeDirL, 0.47, 0.50);
+    const kneeR = joint(hipR, footR, toeDirR, 0.47, 0.50);
+
+    let lean = local(0.038 * pump - 0.088 * sign * prep * Number(high),
+      0.116 + 0.079 * loss - 0.105 * win - 0.105 * prep * Number(high) + 0.108 * finishWeight * coil);
+    lean = add(lean, direction, (0.15 * run * (1 - 0.65 * prep) - 0.158 * this.braking) * (1 - lunge));
+    lean = add(lean, ld, 0.266 * lunge);
+    if (target && contact > 0) {
+      const reach = sub(target, hip);
+      reach.z = 0;
+      lean = lerp(lean, scale(unit(reach), 0.145 + 0.23 * deep + 0.16 * lunge), contact * smooth(0.53, 1.25, len(reach)));
+    }
+    lean = limit(lean, 0.457);
+    this.lean = lean = reset ? lean : add(this.lean, limit(sub(lean, this.lean), 3.6 * dt));
+    const shoulders = add(hip, v3(lean.x, lean.y, Math.sqrt(0.555 ** 2 - dot(lean, lean)) + 0.004 * breath));
+    const roll = high ? 0.077 * contact - 0.046 * prep : -0.045 * contact;
+    this.roll = rotate(this.roll, roll - 0.064 * lunge - 0.044 * finishWeight * coil + 0.018 * pump, 1.9);
+    const shoulderAxis = scale(unit(local(Math.cos(chestYaw), Math.sin(chestYaw), this.roll / 0.205)), 0.205);
+    const shL = sub(shoulders, shoulderAxis);
+    const shR = add(shoulders, shoulderAxis);
+    const head = add(add(shoulders, local(0, 0.044 + 0.067 * loss, 0.235 + 0.032 * gazeZ - 0.049 * loss)),
+      v3(0.058 * gazeX + lean.x * 0.18, lean.y * 0.17, 0));
+
+    let free = local(-0.205 - 0.092 * chasse, 0.302 - 0.29 * pump, -0.26 + 0.052 * pump + 0.015 * breath);
+    const leftReach = smooth(0, 0.48, -ld.x * p.side);
+    const counter = lunge * (1 - leftReach);
+    free = lerp(free, add(local(-0.105, -0.17, -0.08), ld, -0.535), counter);
+    free = add(free, local(-1.09 * counter * (1 - lunge)));
+    free = lerp(free, local(0.27 * pivot, 0.36, -0.04 + 0.085 * pump), sideways * (1 - action));
+    const guide = high ? local(-0.105, 0.336, 0.509) : local(-0.295, fore ? 0.33 : -0.28, -0.146);
+    free = lerp(free, guide, prep * (1 - lunge));
+    free = lerp(free, local(-0.14, 0.188, -0.41), (contact + finishWeight) * (1 - lunge));
+    if (serve) {
+      const hold = target && serving ? target : add(base, local(0.15, 0.35, 1));
+      free = lerp(free, sub(hold, shL), prep + contact);
+    }
+    free = lerp(free, local(-0.259, 0.119, 0.28 + 0.268 * fist), win);
+    free = lerp(free, local(-0.109, 0.071, -0.627), loss);
+    let handL = add(shL, limit(free, ARM));
+    const freePole = lerp(local(-0.74, -0.42, -1), local(0.22, -0.95, -0.05), counter);
+    let elbowL = joint(shL, handL, freePole, 0.325, 0.348);
+    // У випаді під бекхенд лікоть веде рух, а кисть лишається перед ним.
+    // Обидва сегменти обертаються разом із грудною кліткою.
+    const tuck = leftReach * smooth(0, 0.76, lunge) * (1 - emote);
+    if (tuck > 0) {
+      const outward = local(-Math.cos(chestYaw), -Math.sin(chestYaw));
+      const forward = local(-Math.sin(chestYaw), Math.cos(chestYaw));
+      const upper = add(add(scale(outward, 0.63), forward, -0.21), v3(0, 0, -0.75));
+      const lower = add(add(scale(outward, 0.42), forward, 0.87), v3(0, 0, -0.22));
+      const bend = (bone: Vec3, goal: Vec3) => unit(lerp(unit(bone), unit(goal), tuck));
+      const forearm = bend(sub(handL, elbowL), lower);
+      elbowL = add(shL, bend(sub(elbowL, shL), upper), 0.325);
+      handL = add(elbowL, forearm, 0.348);
+    }
+
+    const left = this.left = poseArm(shL, elbowL, handL, reset ? null : this.left, dt, 13);
+    elbowL = left.elbow;
+    handL = left.hand;
+
+    let grip = local(0.134 + 0.047 * chasse, 0.327 + 0.18 * pump, -0.249 - 0.072 * pump + 0.013 * breath);
+    let shaft = unit(local(0.363, 0.47, 0.809 + gazeZ * 0.19));
+    grip = lerp(grip, add(local(0.045, 0, -0.286), ld, 0.566), lunge);
+    shaft = lerp(shaft, add(ld, local(0, 0, -0.22)), lunge);
+    grip = lerp(grip, local(-0.26 * pivot, -0.23, 0.095 + 0.08 * pump), sideways * (1 - action));
+    shaft = lerp(shaft, local(-0.36 * pivot, -0.32, 0.88), sideways * (1 - action));
+    let wind: Vec3;
+    let cock: Vec3;
+    if (serve && shot !== 'serve-high') {
+      wind = local(0.305, 0.22, -0.176);
+      cock = local(-0.87, -0.11 - coil, -0.48);
+    } else if (high) {
+      wind = fore ? local(0.149, -0.175 * coil, 0.288) : local(-0.354, 0.235, 0.12);
+      cock = fore ? local(-0.32, -0.91, -0.26 * coil) : local(-0.79, -0.38, -0.43);
+    } else if (low || serve || shot === 'lift') {
+      wind = fore ? local(0.245, -0.41 * coil, -0.436) : local(-0.445, 0.232, -0.32);
+      cock = local(0.54 * sign, -0.85 * coil, -0.58);
+    } else {
+      wind = fore ? local(0.234 + 0.247 * coil, 0.26 - 0.66 * coil, -0.18) : local(-0.38, 0.31, -0.14);
+      cock = local(0.68 * sign, -0.9 * coil, 0.67);
+    }
+    grip = lerp(grip, wind, prep);
+    shaft = lerp(shaft, unit(cock), prep);
+
+    const [x, y, z] = spec.hand;
+    const [rx, ry, rz] = spec.shaft;
+    const through = local(fore ? x : -x - 0.21, y, z);
+    const followAxis = unit(local(rx * sign, ry, rz));
+    const snap = shot === 'frame' && hit ? 0.19 * Math.sin(86 * hit.age) : 0;
+    grip = add(scale(grip, 1 - finishWeight - contact), through, finishWeight);
+    shaft = add(scale(shaft, 1 - finishWeight - contact), add(followAxis, local(0, 0, snap)), finishWeight);
+
+    // Розв'язуємо трикутник плече–кисть–обід у точці контакту, навіть під час випаду.
+    // Дуга проводки йде попереду тіла, а не навпростець крізь нього.
+    const nominal = high ? local(0.16 * sign, 0.38, 1.04) :
+      low ? local(0.4 * sign, 0.675, -0.77) : local(0.62 * sign, 0.654, -0.115);
+    const aim = hit ? sub(hit.point, shR) : target && len(sub(target, shR)) < 1.46 ? sub(target, shR) : nominal;
+    if (contact > 0) {
+      const reach = len(aim);
+      const pole = serve && shot !== 'serve-high' ? local(1, 0.14, 0.22) :
+        local(0.34 * sign, 0.21, high ? -0.54 : -0.96);
+      const extension = clamp(reach - SHAFT + 0.065, Math.max(0.365, SHAFT - reach + 0.005), ARM);
+      const wrist = joint(v3(), aim, pole, extension, SHAFT);
+      const arc = 4 * follow * (1 - follow) * coil;
+      grip = add(grip, wrist, contact);
+      grip = add(grip, local(0, 0.265, high ? 0.08 : 0), arc * action);
+      shaft = add(shaft, unit(sub(aim, wrist)), contact);
+      shaft = add(shaft, local(0, 0.63, 0), arc * action);
+    }
+    grip = lerp(grip, local(0.414, 0.073, 0.315), win);
+    shaft = lerp(shaft, local(0.29, 0.01, 0.96), win);
+    grip = lerp(grip, local(0.142, 0.121, -0.615), loss);
+    shaft = lerp(shaft, local(0.24, 0.25, -0.93), loss);
+    const targetHand = add(shR, limit(grip, ARM));
+    const elbowPole = lerp(local(0.79, -0.45, -1), local(0.95, -0.71, 0.09), high ? prep : 0);
+    const targetElbow = joint(shR, targetHand, elbowPole, 0.325, 0.348);
+    const right = this.right = poseArm(shR, targetElbow, targetHand, reset ? null : this.right, dt, 21);
+    const { elbow: elbowR, hand: handR } = right;
+    shaft = add(shaft, sub(targetHand, handR), contact / SHAFT);
+    // На краю фізичної зони досяжності віддаємо пріоритет контакту з воланом.
+    const correction = hit ? Math.max(0, len(aim) - ARM - SHAFT) * contact : 0;
+    // Після контакту обід продовжує дугу, навіть якщо напрями замаху й проводки протилежні.
+    const impactAxis = hit?.age === 0 ? sub(hit.point, handR) : null;
+    let goal = impactAxis ?? add(scale(unit(shaft), SHAFT), unit(aim), correction);
+    if (!hit && sw?.swingAt != null && target && len(sub(target, shR)) < 1.55) {
+      const approach = smooth(-0.085, -0.015, now - sw.swingAt - delay) * (1 - follow);
+      goal = lerp(goal, sub(target, handR), approach);
+    }
+    if (len(goal) > 1e-6) {
+      this.racketAxis = reset || impactAxis ? unit(goal) : turnToward(this.racketAxis, unit(goal), 35 * dt);
+    }
+    const racketHead = hit?.age === 0 ? { ...hit.point } : add(handR, this.racketAxis, SHAFT + correction);
+    const heel = smooth(0, 0.11, elapsed) * (1 - smooth(0.31, 0.51, elapsed));
+    return { chestYaw, toeDirL, toeDirR, toeL: toeDirL.x, toeR: toeDirR.x, heel, hipL, hipR, kneeL, kneeR, footL, footR, shL, shR, elbowL, elbowR, handL, handR, head, racketHead, gazeX, gazeZ };
+  }
+}
