@@ -16,7 +16,7 @@ import { solveShot } from '../sim/trajectory';
 import { lerp, v3 } from '../sim/vec3';
 import { ContactEvent, World } from '../sim/world';
 import { toast } from '../ui/toast';
-import { Mode, fmt } from './mode';
+import { Mode, TouchAction, fmt } from './mode';
 import type { PlayerSettings } from '../ui/settings';
 
 /** Що подає робот. */
@@ -307,6 +307,18 @@ export class HitDrill implements Mode {
   cameraPoints() {
     const s = this.world.shuttle;
     return s.phase === 'flight' ? [s.pos, lookAhead(s.pos, s.vel)] : [];
+  }
+
+  touchActions(): TouchAction[] {
+    const on = (b: boolean) => (b ? 'увімк.' : 'вимк.');
+    const press = (code: string) => () => void this.onKey({ code } as KeyboardEvent);
+    return [
+      { label: `Вправа: ${DRILLS[this.drill].name} →`, run: press('KeyF') },
+      { label: `Асист таймінгу: ${on(this.assist.autoTiming)}`, run: press('KeyB') },
+      { label: `Авто-повернення: ${on(this.assist.autoReturn)}`, run: press('KeyR') },
+      { label: `Авто split-step: ${on(this.autoSplit)}`, run: press('KeyY') },
+      { label: `Зона досяжності: ${on(this.playerView.showReach)}`, run: press('KeyV') },
+    ];
   }
 
   onKey(e: KeyboardEvent): boolean {

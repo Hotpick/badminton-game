@@ -1,3 +1,5 @@
+import type { TouchAction } from '../modes/mode';
+
 /** Екран паузи поверх корту + системні кнопки геймпада (Start — пауза, Select — меню). */
 export class PauseScreen {
   private readonly el: HTMLDivElement;
@@ -10,6 +12,8 @@ export class PauseScreen {
       openMenu: () => void;
       /** Геймпад, що бере участь у грі, відключився. */
       padLost: (index: number) => void;
+      /** Дії поточного режиму (кнопки на телефоні замість клавіш). */
+      actions: () => TouchAction[];
     },
   ) {
     this.el = document.createElement('div');
@@ -22,7 +26,29 @@ export class PauseScreen {
   }
 
   show(reason: string): void {
-    this.el.innerHTML = `<div class="card"><h1>Пауза</h1><p>${reason}</p><p class="foot"><kbd>Esc</kbd>/Start — продовжити · <kbd>M</kbd>/Select — меню</p></div>`;
+    const actions = this.handlers.actions();
+    this.el.innerHTML = `<div class="card">
+      <h1>Пауза</h1><p>${reason}</p>
+      <div class="touch-actions">
+        <button data-a="resume" class="primary">▶ Продовжити</button>
+        <button data-a="menu">Меню</button>
+        ${actions.map((a, i) => `<button data-i="${i}">${a.label}</button>`).join('')}
+      </div>
+      <p class="foot"><kbd>Esc</kbd>/Start — продовжити · <kbd>M</kbd>/Select — меню</p>
+    </div>`;
+    this.el.querySelectorAll<HTMLButtonElement>('.touch-actions button').forEach((b) =>
+      b.addEventListener('click', () => {
+        if (b.dataset.a === 'resume') this.handlers.togglePause();
+        else if (b.dataset.a === 'menu') this.handlers.openMenu();
+        else {
+          const a = actions[Number(b.dataset.i)];
+          a.run();
+          if (a.resume) this.handlers.togglePause();
+          // Підписи дій можуть змінитися (увімк./вимк.).
+          else this.show(reason);
+        }
+      }),
+    );
     this.el.classList.add('show');
   }
 

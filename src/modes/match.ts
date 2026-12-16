@@ -31,7 +31,7 @@ import { lerp } from '../sim/vec3';
 import { World } from '../sim/world';
 import { Scoreboard } from '../ui/scoreboard';
 import { toast } from '../ui/toast';
-import { Mode } from './mode';
+import { Mode, TouchAction } from './mode';
 
 export type Opponent = { kind: 'ai'; level: AiLevelId } | { kind: 'gamepad'; index: number };
 
@@ -267,6 +267,10 @@ export class MatchMode implements Mode {
   cameraPoints() {
     const s = this.world.shuttle;
     return s.phase === 'flight' ? [s.pos, lookAhead(s.pos, s.vel)] : [];
+  }
+
+  touchActions(): TouchAction[] {
+    return this.phase === 'over' ? [{ label: 'Новий матч', run: () => this.restart(), resume: true }] : [];
   }
 
   onKey(e: KeyboardEvent): boolean {

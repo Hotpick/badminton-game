@@ -8,7 +8,7 @@ import { createNet } from '../render/court';
 import { ShuttleView } from '../render/shuttleView';
 import { COLORS, groundCircle, toScreen } from '../render/view';
 import { lookAhead } from '../render/cameraRig';
-import { Mode, fmt } from './mode';
+import { Mode, TouchAction, fmt } from './mode';
 
 type Outcome = 'in' | 'out' | 'net';
 
@@ -219,6 +219,13 @@ export class ShotLab implements Mode {
     }
     if (this.dragging === 'target') this.setTarget(g.x, g.y);
     else if (this.dragging === 'from') this.setFrom(g.x, g.y);
+  }
+
+  touchActions(): TouchAction[] {
+    return [
+      { label: `Повторити: ${this.preset.name}`, run: () => this.launch(), resume: true },
+      { label: `Прогноз траєкторії: ${this.showPrediction ? 'увімк.' : 'вимк.'}`, run: () => void this.onKey({ code: 'KeyH' } as KeyboardEvent) },
+    ];
   }
 
   onKey(e: KeyboardEvent): boolean {

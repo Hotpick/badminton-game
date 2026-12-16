@@ -9,6 +9,7 @@ import { PauseScreen } from './ui/pauseScreen';
 import { createCourt } from './render/court';
 import { COLORS, VIEW_H, VIEW_W, toGround } from './render/view';
 import { FixedLoop } from './sim/loop';
+import { IS_TOUCH, portraitQuery, syncUiClasses } from './ui/device';
 
 TextureSource.defaultOptions.scaleMode = 'nearest';
 
@@ -19,13 +20,24 @@ const app = new Application();
 await app.init({ width: VIEW_W, height: VIEW_H, background: COLORS.sky, antialias: false, resolution: 2 });
 stage.appendChild(app.canvas);
 
-/** Ціле масштабування pixel art під доступний простір. */
+/**
+ * Масштаб pixel art під доступний простір. На комп'ютері — цілий (рівні пікселі);
+ * на телефоні цілий дав би ×1, тож дробовий на всю висоту, а рендер — у рідній щільності екрана,
+ * щоб нерівність пікселів була ледь помітною.
+ */
 function fit(): void {
-  const scale = Math.max(1, Math.floor(Math.min(stage.clientWidth / VIEW_W, stage.clientHeight / VIEW_H)));
-  app.canvas.style.width = `${VIEW_W * scale}px`;
-  app.canvas.style.height = `${VIEW_H * scale}px`;
+  const raw = Math.min(stage.clientWidth / VIEW_W, stage.clientHeight / VIEW_H);
+  const scale = IS_TOUCH ? Math.max(0.5, raw) : Math.max(1, Math.floor(raw));
+  if (IS_TOUCH) {
+    const res = Math.min(4, Math.max(2, Math.ceil(scale * devicePixelRatio)));
+    if (app.renderer.resolution !== res) app.renderer.resize(VIEW_W, VIEW_H, res);
+  }
+  app.canvas.style.width = `${Math.round(VIEW_W * scale)}px`;
+  app.canvas.style.height = `${Math.round(VIEW_H * scale)}px`;
 }
 window.addEventListener('resize', fit);
+// iOS віддає нові розміри не одразу після повороту.
+window.addEventListener('orientationchange', () => setTimeout(fit, 250));
 fit();
 
 // Увесь світ в одному контейнері — камера-риг масштабує його під час високих ударів.
@@ -73,7 +85,7 @@ function fromMenu(c: MenuChoice): void {
   setPaused(false);
 }
 
-const menu = new Menu(fromMenu);
+const menu = new Menu(fromMenu, () => setPaused(false));
 
 function setPaused(on: boolean, reason = 'Гру зупинено'): void {
   loop.paused = on;
@@ -86,7 +98,7 @@ function toggleMenu(): void {
   if (menu.open) menu.hide();
   else {
     pause.hide();
-    menu.show();
+    menu.show(true);
   }
 }
 
@@ -95,14 +107,33 @@ const pause = new PauseScreen({
     if (!menu.open) setPaused(!loop.paused);
   },
   openMenu: toggleMenu,
+  actions: () => mode.touchActions?.() ?? [],
   padLost: (i) => {
     if (!menu.open && mode.usesPad?.(i)) setPaused(true, `Геймпад ${i + 1} відключився — підключи його й натисни Start`);
   },
 });
 
+// ---------- Телефон ----------
+const pauseBtn = document.createElement('button');
+pauseBtn.id = 'pause-btn';
+pauseBtn.setAttribute('aria-label', 'Пауза');
+pauseBtn.textContent = '❚❚';
+pauseBtn.addEventListener('click', () => setPaused(true));
+stage.appendChild(pauseBtn);
+
+const rotate = document.createElement('div');
+rotate.id = 'rotate';
+rotate.innerHTML = '<div><div class="phone"></div><p>Поверни телефон горизонтально</p></div>';
+document.body.appendChild(rotate);
+// Поворот у вертикаль посеред розіграшу — пауза, щоб не програти очко наосліп.
+portraitQuery.addEventListener('change', (e) => {
+  if (IS_TOUCH && e.matches && !menu.open && !loop.paused) setPaused(true);
+});
+
 app.ticker.add((t) => {
   const dt = t.deltaMS / 1000;
   pause.poll();
+  syncUiClasses({ menu: menu.open, paused: loop.paused });
   const frozen = loop.paused || menu.open;
   mode.render(menu.open ? 0 : loop.advance(dt));
   rig.update(mode.cameraPoints?.() ?? [], frozen ? 0 : dt * loop.timeScale);
@@ -169,6 +200,11 @@ function queuePanel(): void {
 
 setMode(new HitDrill(menu.settings.players[0]));
 menu.show();
+if (IS_TOUCH) {
+  // Без цього iOS прокручує/масштабує сторінку від дотиків до корту.
+  app.canvas.style.touchAction = 'none';
+  setTimeout(fit, 0);
+}
 
 // Лише для розробки: доступ до поточного режиму з консолі браузера.
 if (import.meta.env.DEV) (window as unknown as { __mode: () => Mode }).__mode = () => mode;

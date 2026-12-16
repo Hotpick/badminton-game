@@ -26,9 +26,14 @@ export class Menu {
   private view: 'main' | 'settings' = 'main';
   readonly settings: Settings = loadSettings();
   open = false;
+  /** Меню відкрито посеред гри — є куди повертатися (на телефоні немає клавіші M). */
+  private resumable = false;
   private padPrev = new Map<number, { up: boolean; down: boolean; a: boolean; b: boolean }>();
 
-  constructor(private readonly onPick: (c: MenuChoice) => void) {
+  constructor(
+    private readonly onPick: (c: MenuChoice) => void,
+    private readonly onResume: () => void = () => {},
+  ) {
     this.el = document.createElement('div');
     this.el.id = 'menu';
     document.getElementById('stage')!.appendChild(this.el);
@@ -88,7 +93,9 @@ export class Menu {
   private items(): { label: string; hint?: string; disabled?: boolean; act: () => void }[] {
     if (this.view === 'settings') return this.settingsItems();
     const pads = connectedPads();
+    const resume = this.resumable ? [{ label: '▶ Продовжити гру', act: () => (this.hide(), this.onResume()) }] : [];
     return [
+      ...resume,
       { label: `Матч проти AI · ${AI_LEVELS[this.aiLevel].name}`, hint: 'AI грає без асистів, тими самими кнопками, що й ти', act: () => this.pick({ kind: 'match-ai', system: this.system, level: this.aiLevel }) },
       {
         label: `Складність AI: ${AI_LEVELS[this.aiLevel].name}`,
@@ -169,8 +176,10 @@ export class Menu {
     this.onPick(c);
   }
 
-  show(): void {
+  show(resumable = false): void {
     this.open = true;
+    this.resumable = resumable;
+    this.index = 0;
     this.view = 'main';
     this.render();
     this.el.classList.add('show');

@@ -21,8 +21,17 @@ export interface Mode {
   dispose?(): void;
   /** Чи цей геймпад керує гравцем (для автопаузи при відключенні). */
   usesPad?(index: number): boolean;
+  /** Дії режиму, які на клавіатурі мають клавішу, — кнопками на екрані паузи на телефоні. */
+  touchActions?(): TouchAction[];
   /** Точки, які камера має тримати в кадрі (волан у польоті тощо). */
   cameraPoints?(): Vec3[];
+}
+
+export interface TouchAction {
+  label: string;
+  run: () => void;
+  /** Після дії одразу продовжити гру (а не лишатися на паузі). */
+  resume?: boolean;
 }
 
 export const fmt = (n: number | null | undefined, d = 1, unit = '') =>
