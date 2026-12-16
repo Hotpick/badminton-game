@@ -21,7 +21,7 @@ import { predictFlight } from './trajectory';
 
 /**
  * Авто-випад з кнопки удару. Стопа в анімації стає на ~0.25 с випаду, і контакт має бути тоді ж
- * (racket first, `reports/Випад і досяжність у бадмінтоні.md`).
+ * (racket first, `.agents/skills/sports-biomechanics/references/front-court.md`).
  */
 export const AUTO_LUNGE = {
   /** Ранній випад стартує, коли до контакту лишилося не більше, с. */
