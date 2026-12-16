@@ -25,13 +25,22 @@ describe('world', () => {
     expect(events.some((e) => e.type === 'body' && e.side === 1)).toBe(true);
   });
 
-  it('keeps a player inside the service court before the serve', () => {
+  it('freezes a player in the service court before the serve', () => {
     const w = new World();
     w.confine[0] = serviceBox(1, true);
     w.players[0].pos = { x: 1, y: 3 };
-    for (let t = 0; t < 2; t += SIM_DT) w.step([{ ...emptyInput(), move: { x: -1, y: -1 } }, null]);
-    expect(w.players[0].pos.x).toBeGreaterThanOrEqual(0);
-    expect(w.players[0].pos.y).toBeGreaterThan(1.98);
+    for (let t = 0; t < 2; t += SIM_DT) w.step([{ ...emptyInput(), move: { x: -1, y: -1 }, explosive: true, explosivePressed: true }, null]);
+    expect(w.players[0].pos).toEqual({ x: 1, y: 3 });
+    expect(w.players[0].z).toBe(0);
+  });
+
+  it('never lets a frozen player stand on a line', () => {
+    const w = new World();
+    w.confine[0] = serviceBox(1, true);
+    w.players[0].pos = { x: 0.05, y: 2.0 };
+    w.step([emptyInput(), null]);
+    expect(w.players[0].pos.x).toBeGreaterThanOrEqual(0.3);
+    expect(w.players[0].pos.y).toBeGreaterThan(2.2);
   });
 
   it('auto split-step lands around the opponent hit', () => {

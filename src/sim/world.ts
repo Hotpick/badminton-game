@@ -78,7 +78,10 @@ export class World {
     { autoReturn: false, autoTiming: false, autoSplit: false },
   ];
   lastHitter: Side | null = null;
-  /** Перед подачею гравці мають стояти у своїх полях подачі. */
+  /**
+   * Перед подачею гравці стоять нерухомо у своїх полях подачі (за правилами BWF ноги
+   * не рухаються й не торкаються ліній до удару). Рух стіка подавальника лише цілить.
+   */
   confine: [Box | null, Box | null] = [null, null];
   /** Чи поточний політ — це подача (для правил). */
   serveInFlight = false;
@@ -184,13 +187,20 @@ export class World {
     for (let i = 0; i < 2; i++) {
       const p = this.players[i];
       const input = inputs[i] ?? emptyInput();
-      this.autoSplitStep(i as 0 | 1);
-      stepPlayer(p, input, this.assist[i]);
       const box = this.confine[i];
-      if (box) {
-        const m = 0.15;
-        p.pos.x = Math.min(box.xMax - m, Math.max(box.xMin + m, p.pos.x));
-        p.pos.y = Math.min(box.yMax - m, Math.max(box.yMin + m, p.pos.y));
+      if (!box) this.autoSplitStep(i as 0 | 1);
+      const held = box ? { x: p.pos.x, y: p.pos.y } : null;
+      // До подачі ноги стоять: ні кроків, ні стрибка/випаду.
+      stepPlayer(p, box ? { ...input, move: { x: 0, y: 0 }, explosive: false, explosivePressed: false } : input, this.assist[i]);
+      if (box && held) {
+        const m = 0.3; // з запасом на ширину стопи — не стояти на лінії
+        p.pos.x = Math.min(box.xMax - m, Math.max(box.xMin + m, held.x));
+        p.pos.y = Math.min(box.yMax - m, Math.max(box.yMin + m, held.y));
+        p.prevPos = { ...p.pos };
+        p.vel = { x: 0, y: 0 };
+        p.z = 0;
+        p.prevZ = 0;
+        p.mode = 'ground';
       }
       this.stepPlayerSwing(i as 0 | 1, input);
     }
