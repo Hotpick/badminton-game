@@ -3,6 +3,8 @@ import { CameraRig } from './render/cameraRig';
 import { HitDrill } from './modes/hitDrill';
 import { Mode } from './modes/mode';
 import { ShotLab } from './modes/shotLab';
+import { MatchMode } from './modes/match';
+import { Menu, MenuChoice, connectedPads } from './ui/menu';
 import { createCourt } from './render/court';
 import { COLORS, VIEW_H, VIEW_W, toGround } from './render/view';
 import { FixedLoop } from './sim/loop';
@@ -31,25 +33,49 @@ app.stage.addChild(world);
 world.addChild(createCourt());
 const rig = new CameraRig(world);
 
-// ---------- Режими ----------
-const modes: (() => Mode)[] = [() => new HitDrill(), () => new ShotLab()];
-let modeIndex = 0;
+// ---------- Режими й меню ----------
 let mode: Mode;
 const loop = new FixedLoop(() => mode.step());
 
-function switchMode(i: number): void {
-  if (mode) world.removeChild(mode.layer);
-  modeIndex = i;
-  mode = modes[i]();
+function setMode(next: Mode): void {
+  if (mode) {
+    world.removeChild(mode.layer);
+    mode.dispose?.();
+  }
+  mode = next;
   world.addChild(mode.layer);
   mode.setOnChange(queuePanel);
   renderPanel();
 }
 
+function fromMenu(c: MenuChoice): void {
+  switch (c.kind) {
+    case 'match-bot':
+      setMode(new MatchMode({ system: c.system, opponent: { kind: 'bot' }, p1Pad: connectedPads()[0] ?? null }));
+      break;
+    case 'match-2p': {
+      // P2 — останній підключений геймпад; P1 — клавіатура (+ перший геймпад, якщо їх два).
+      const p2 = c.pads[c.pads.length - 1];
+      setMode(new MatchMode({ system: c.system, opponent: { kind: 'gamepad', index: p2 }, p1Pad: c.pads.length > 1 ? c.pads[0] : null }));
+      break;
+    }
+    case 'hit-drill':
+      setMode(new HitDrill());
+      break;
+    case 'shot-lab':
+      setMode(new ShotLab());
+      break;
+  }
+  loop.paused = false;
+}
+
+const menu = new Menu(fromMenu);
+
 app.ticker.add((t) => {
   const dt = t.deltaMS / 1000;
-  mode.render(loop.advance(dt));
-  rig.update(mode.cameraPoints?.() ?? [], loop.paused ? 0 : dt * loop.timeScale);
+  const frozen = loop.paused || menu.open;
+  mode.render(menu.open ? 0 : loop.advance(dt));
+  rig.update(mode.cameraPoints?.() ?? [], frozen ? 0 : dt * loop.timeScale);
 });
 
 // ---------- Миша ----------
@@ -70,10 +96,13 @@ app.canvas.addEventListener('pointerup', (e) => mode.onPointer?.('up', groundAt(
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
   if (e.repeat) return;
+  if (e.code === 'KeyM') {
+    if (menu.open) menu.hide();
+    else menu.show();
+    return;
+  }
+  if (menu.onKey(e)) return;
   switch (e.code) {
-    case 'Tab':
-      switchMode((modeIndex + 1) % modes.length);
-      return;
     case 'KeyT':
       loop.timeScale = loop.timeScale === 1 ? 0.2 : 1;
       renderPanel();
@@ -94,7 +123,7 @@ window.addEventListener('keydown', (e) => {
 function renderPanel(): void {
   panel.innerHTML = `
     <h1>${mode.title}</h1>
-    <p class="sub"><kbd>Tab</kbd> інший режим · <kbd>T</kbd> сповільнення${loop.timeScale < 1 ? ' <span class="warn">увімк.</span>' : ''} · <kbd>P</kbd>/<kbd>Esc</kbd> пауза${loop.paused ? ' <span class="warn">увімк.</span>' : ''}</p>
+    <p class="sub"><kbd>M</kbd> меню · <kbd>T</kbd> сповільнення${loop.timeScale < 1 ? ' <span class="warn">увімк.</span>' : ''} · <kbd>P</kbd>/<kbd>Esc</kbd> пауза${loop.paused ? ' <span class="warn">увімк.</span>' : ''}</p>
     ${mode.panelHtml()}
   `;
   mode.bindPanel?.(panel);
@@ -110,7 +139,8 @@ function queuePanel(): void {
   });
 }
 
-switchMode(0);
+setMode(new HitDrill());
+menu.show();
 
 // Лише для розробки: доступ до поточного режиму з консолі браузера.
 if (import.meta.env.DEV) (window as unknown as { __mode: () => Mode }).__mode = () => mode;

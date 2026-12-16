@@ -17,6 +17,8 @@ export interface Mode {
   /** Мишка на корті (координати підлоги, м). */
   onPointer?(kind: 'down' | 'move' | 'up', ground: { x: number; y: number }, e: PointerEvent): void;
   setOnChange(fn: () => void): void;
+  /** Прибрати HTML-елементи режиму при виході. */
+  dispose?(): void;
   /** Точки, які камера має тримати в кадрі (волан у польоті тощо). */
   cameraPoints?(): Vec3[];
 }

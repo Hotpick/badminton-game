@@ -1,0 +1,269 @@
+import { Container, Graphics } from 'pixi.js';
+import { TrainingBot } from '../ai/trainingBot';
+import { GamepadController, MergedController } from '../input/gamepad';
+import { KeyboardController } from '../input/keyboard';
+import { Controller } from '../input/types';
+import { lookAhead } from '../render/cameraRig';
+import { createNet } from '../render/court';
+import { P1_PALETTE, P2_PALETTE, PlayerView } from '../render/playerView';
+import { ShuttleView } from '../render/shuttleView';
+import { COLORS, groundCircle, groundQuad } from '../render/view';
+import { SIM_DT } from '../sim/constants';
+import {
+  FaultReason,
+  MatchState,
+  PlayerId,
+  ScoringSystem,
+  awardPoint,
+  idOf,
+  judgeRally,
+  newMatch,
+  other,
+  receivingBox,
+  serveFromRight,
+  serveSpot,
+  serviceBox,
+  sideOf,
+} from '../sim/rules';
+import { SHOT_NAMES } from '../sim/shots';
+import { lerp } from '../sim/vec3';
+import { World } from '../sim/world';
+import { Scoreboard } from '../ui/scoreboard';
+import { toast } from '../ui/toast';
+import { Mode } from './mode';
+
+export type Opponent = { kind: 'bot' } | { kind: 'gamepad'; index: number };
+
+export interface MatchConfig {
+  system: ScoringSystem;
+  opponent: Opponent;
+  /** Індекс геймпада, який P1 використовує разом із клавіатурою (якщо вільний). */
+  p1Pad: number | null;
+}
+
+type Phase = 'serve' | 'rally' | 'point' | 'over';
+
+const REASON: Record<FaultReason, string> = {
+  in: 'В полі',
+  out: 'Аут',
+  net: 'Сітка',
+  body: 'Влучання в тіло',
+  'serve-box': 'Помилка подачі',
+  'no-return': 'Без відповіді',
+};
+
+/** Матч за правилами BWF: подача, розіграші, рахунок, гейми. */
+export class MatchMode implements Mode {
+  readonly title = 'Матч';
+  readonly layer = new Container();
+  readonly world = new World();
+  readonly match: MatchState;
+
+  private readonly controllers: [Controller, Controller];
+  private readonly names: [string, string];
+  private readonly ground = new Container();
+  private readonly worldLayer = new Container();
+  private readonly overlay = new Graphics();
+  private readonly views: [PlayerView, PlayerView] = [new PlayerView(P1_PALETTE), new PlayerView(P2_PALETTE)];
+  private readonly shuttleView = new ShuttleView();
+  private readonly scoreboard: Scoreboard;
+
+  private phase: Phase = 'serve';
+  private phaseTime = 0;
+  private shots = 0;
+  private landing: { x: number; y: number; color: number } | null = null;
+  private lastRally: { winner: PlayerId; reason: FaultReason; shots: number } | null = null;
+  private stats = { rallies: 0, longest: 0, shots: 0 };
+  private onChange: () => void = () => {};
+
+  constructor(readonly config: MatchConfig) {
+    this.match = newMatch(config.system, 0);
+    const p1Parts: Controller[] = [new KeyboardController()];
+    if (config.p1Pad !== null) p1Parts.push(new GamepadController(config.p1Pad));
+    const p1 = new MergedController(p1Parts);
+    const p2 = config.opponent.kind === 'bot' ? new TrainingBot(this.world, -1) : new GamepadController(config.opponent.index);
+    this.controllers = [p1, p2];
+    this.names = ['P1', config.opponent.kind === 'bot' ? 'Бот' : 'P2'];
+
+    this.worldLayer.sortableChildren = true;
+    this.layer.addChild(this.ground, this.worldLayer);
+    this.ground.addChild(this.overlay, this.views[1].ground, this.views[0].ground, this.shuttleView.shadow);
+    this.worldLayer.addChild(createNet(), this.views[1].container, this.views[0].container, this.shuttleView.container);
+    this.views[0].showReach = false;
+    this.views[1].showReach = false;
+
+    this.scoreboard = new Scoreboard(this.names);
+    this.setupServe();
+  }
+
+  setOnChange(fn: () => void): void {
+    this.onChange = fn;
+  }
+
+  dispose(): void {
+    this.scoreboard.dispose();
+  }
+
+  private setPhase(p: Phase): void {
+    this.phase = p;
+    this.phaseTime = 0;
+  }
+
+  /** Розставити гравців у поля подачі, дати волан подавальнику. */
+  private setupServe(): void {
+    const m = this.match;
+    const right = serveFromRight(m);
+    const server = m.server;
+    const receiver = other(server);
+    for (const id of [server, receiver] as const) {
+      const p = this.world.players[id];
+      const spot = serveSpot(sideOf(id), right, id === receiver);
+      p.pos = { ...spot };
+      p.prevPos = { ...spot };
+      p.vel = { x: 0, y: 0 };
+      p.z = 0;
+      p.prevZ = 0;
+      p.mode = 'ground';
+      p.swing = null;
+      p.balance = 1;
+      this.world.confine[id] = serviceBox(sideOf(id), right);
+    }
+    this.world.giveServe(sideOf(server));
+    this.shots = 0;
+    this.landing = null;
+    this.scoreboard.render(m);
+    this.setPhase('serve');
+    this.onChange();
+  }
+
+  step(): void {
+    this.phaseTime += SIM_DT;
+    const inputs: [ReturnType<Controller['poll']>, ReturnType<Controller['poll']>] = [this.controllers[0].poll(), this.controllers[1].poll()];
+    if (this.phase === 'point' || this.phase === 'over') {
+      // Між розіграшами гравці можуть ходити, але не бити.
+      for (const i of inputs) {
+        i.shotPressed = null;
+        i.shot = { high: false, soft: false, power: false, flat: false };
+      }
+    }
+    this.world.step(inputs);
+
+    for (const e of this.world.drainEvents()) {
+      if (e.type === 'contact') {
+        this.shots++;
+        if (this.phase === 'serve') {
+          this.world.confine = [null, null];
+          this.setPhase('rally');
+        }
+        if (e.side === 1) toast([{ text: SHOT_NAMES[e.shot] }, { text: e.timing === 'perfect' ? 'Perfect' : e.timing === 'good' ? 'Good' : e.timing === 'none' ? '' : e.timing === 'early' ? 'Early' : 'Late', cls: e.timing === 'perfect' || e.timing === 'good' ? 'ok' : 'warn' }], 800);
+      } else if (this.phase === 'rally' && e.type === 'land') {
+        const hitter = this.world.lastHitter === null ? null : idOf(this.world.lastHitter);
+        const res = judgeRally(this.match, { kind: 'land', x: e.pos.x, y: e.pos.y, hitNet: e.hitNet, hitter, serve: this.world.serveInFlight });
+        const color = res.reason === 'in' ? COLORS.in : res.reason === 'net' ? COLORS.netHit : COLORS.out;
+        this.landing = { x: e.pos.x, y: e.pos.y, color };
+        this.endRally(res.winner, res.reason);
+      } else if (this.phase === 'rally' && e.type === 'body') {
+        const hitter = idOf(this.world.lastHitter ?? 1);
+        const res = judgeRally(this.match, { kind: 'body', hitBy: idOf(e.side), hitter });
+        this.landing = { x: e.pos.x, y: e.pos.y, color: COLORS.out };
+        this.endRally(res.winner, res.reason);
+      }
+    }
+
+    if (this.phase === 'point' && this.phaseTime > 1.8) this.setupServe();
+  }
+
+  private endRally(winner: PlayerId, reason: FaultReason): void {
+    // Для подачі «правильне» поле приймача рахується до нарахування очка.
+    const notices = awardPoint(this.match, winner);
+    this.lastRally = { winner, reason, shots: this.shots };
+    this.stats.rallies++;
+    this.stats.shots += this.shots;
+    this.stats.longest = Math.max(this.stats.longest, this.shots);
+    this.scoreboard.render(this.match);
+
+    const who = this.names[winner];
+    const score = `${this.match.points[0]} : ${this.match.points[1]}`;
+    if (notices.includes('match')) {
+      toast([{ text: `Матч — ${who}!`, cls: 'ok' }, { text: this.match.history.map((g) => g.join('–')).join(', ') }], 6000);
+      this.setPhase('over');
+    } else if (notices.includes('game')) {
+      const g = this.match.history[this.match.history.length - 1];
+      toast([{ text: `Гейм — ${who}` }, { text: `${g[0]}–${g[1]} · зміна сторін` }], 2200);
+      this.setPhase('point');
+      this.phaseTime = -1.2;
+    } else {
+      const extra = notices.includes('switch-ends') ? ' · зміна сторін' : '';
+      toast([{ text: `${REASON[reason]} — очко ${who}`, cls: winner === 0 ? 'ok' : 'bad' }, { text: score + extra }], 1600);
+      this.setPhase('point');
+    }
+    this.onChange();
+  }
+
+  render(alpha: number): void {
+    this.views[0].update(this.world.players[0], alpha);
+    this.views[1].update(this.world.players[1], alpha);
+    const s = this.world.shuttle;
+    const pos = s.phase === 'flight' ? lerp(s.prevPos, s.pos, alpha) : s.pos;
+    this.shuttleView.update(pos, s.vel, s.phase !== 'idle' || this.world.server !== null);
+
+    const g = this.overlay;
+    g.clear();
+    if (this.phase === 'serve') {
+      // Підсвітити поле, куди треба подати.
+      const b = receivingBox(this.match);
+      groundQuad(g, b.xMin, b.yMin, b.xMax, b.yMax).fill({ color: 0xffd65a, alpha: 0.08 });
+    }
+    if (this.landing) groundCircle(g, this.landing.x, this.landing.y, 0.2, 12).stroke({ color: this.landing.color, width: 1, pixelLine: true });
+  }
+
+  cameraPoints() {
+    const s = this.world.shuttle;
+    return s.phase === 'flight' ? [s.pos, lookAhead(s.pos, s.vel)] : [];
+  }
+
+  onKey(e: KeyboardEvent): boolean {
+    if (this.phase === 'over' && (e.code === 'Enter' || e.code === 'KeyN')) {
+      Object.assign(this.match, newMatch(this.config.system, 0));
+      this.stats = { rallies: 0, longest: 0, shots: 0 };
+      this.setupServe();
+      return true;
+    }
+    return false;
+  }
+
+  panelHtml(): string {
+    const m = this.match;
+    const l = this.lastRally;
+    const serving = this.phase === 'serve' && m.server === 0;
+    return `
+      <h2>Матч</h2>
+      <dl class="stats">
+        <dt>Система</dt><dd>${m.system.name}</dd>
+        <dt>Суперник</dt><dd>${this.controllers[1].label}</dd>
+        <dt>Гейми</dt><dd>${m.games[0]} : ${m.games[1]}</dd>
+        <dt>Рахунок</dt><dd>${m.points[0]} : ${m.points[1]}</dd>
+        <dt>Подає</dt><dd>${this.names[m.server]} (${serveFromRight(m) ? 'праве' : 'ліве'} поле)</dd>
+      </dl>
+      ${serving ? '<p class="warn">Твоя подача: J — висока, K — коротка, L — flick, I — drive. Подавай по діагоналі в підсвічене поле.</p>' : ''}
+      ${m.winner !== null ? `<p class="ok">Матч завершено — переміг ${this.names[m.winner]}. <kbd>Enter</kbd> — новий матч.</p>` : ''}
+      <h2>Останній розіграш</h2>
+      <dl class="stats">
+        <dt>Очко</dt><dd>${l ? this.names[l.winner] : '—'}</dd>
+        <dt>Причина</dt><dd>${l ? REASON[l.reason] : '—'}</dd>
+        <dt>Ударів</dt><dd>${l ? l.shots : '—'}</dd>
+      </dl>
+      <h2>Статистика</h2>
+      <dl class="stats">
+        <dt>Розіграшів</dt><dd>${this.stats.rallies}</dd>
+        <dt>Найдовший</dt><dd>${this.stats.longest} ударів</dd>
+        <dt>Середній</dt><dd>${this.stats.rallies ? (this.stats.shots / this.stats.rallies).toFixed(1) : '—'}</dd>
+      </dl>
+      <h2>Керування</h2>
+      <ul class="keys">
+        <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> рух / приціл · <kbd>J</kbd><kbd>K</kbd><kbd>L</kbd><kbd>I</kbd> удари</li>
+        <li><kbd>U</kbd> slice · <kbd>O</kbd> обман · <kbd>Space</kbd> split-step · <kbd>Shift</kbd> випад/стрибок</li>
+        <li><kbd>M</kbd> меню · <kbd>Esc</kbd> пауза</li>
+      </ul>`;
+  }
+}

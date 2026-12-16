@@ -46,3 +46,27 @@ dl.stats dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; 
   75% { opacity: 1; }
   100% { opacity: 0; transform: translateY(-6px); }
 }
+#scoreboard {
+  position: absolute; top: 10px; left: 10px; background: rgba(10, 16, 21, .82); border: 1px solid #2a3a46;
+  border-radius: 4px; padding: 6px 8px; font-size: 13px; min-width: 170px; pointer-events: none;
+}
+#scoreboard .row { display: flex; align-items: center; gap: 8px; padding: 1px 0; }
+#scoreboard .serve { width: 10px; color: var(--accent); font-size: 10px; }
+#scoreboard .name { flex: 1; font-weight: 700; }
+#scoreboard .name.p1 { color: #6fb6ff; }
+#scoreboard .name.p2 { color: #ff8a7d; }
+#scoreboard .past { color: var(--muted); min-width: 18px; text-align: right; }
+#scoreboard .pts { min-width: 22px; text-align: right; font-weight: 700; font-size: 15px; color: #fff; }
+#scoreboard .won .name::after { content: ' 🏆'; }
+#scoreboard .sys { color: var(--muted); font-size: 11px; margin-top: 3px; }
+#menu { position: absolute; inset: 0; display: none; place-items: center; background: rgba(8, 12, 16, .72); }
+#menu.show { display: grid; }
+#menu .card { background: var(--panel); border: 1px solid #2a3a46; border-radius: 6px; padding: 18px 20px; width: min(420px, 92%); }
+#menu h1 { margin: 0 0 12px; font-size: 20px; letter-spacing: .08em; text-transform: uppercase; }
+#menu ul { list-style: none; margin: 0; padding: 0; }
+#menu li { padding: 8px 10px; border-radius: 4px; cursor: pointer; }
+#menu li small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+#menu li.sel { background: #2a3a46; }
+#menu li.sel div { color: var(--accent); }
+#menu li.off { opacity: .45; cursor: default; }
+#menu .foot { color: var(--muted); font-size: 11px; margin: 12px 0 0; }
