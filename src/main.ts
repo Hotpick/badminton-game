@@ -54,6 +54,9 @@ function fromMenu(c: MenuChoice): void {
     case 'match-ai':
       setMode(new MatchMode({ system: c.system, opponent: { kind: 'ai', level: c.level }, p1Pad: connectedPads()[0] ?? null, settings: menu.settings }));
       break;
+    case 'ai-vs-ai':
+      setMode(new MatchMode({ system: c.system, opponent: { kind: 'ai', level: c.p2 }, p1Pad: null, settings: menu.settings, p1Ai: c.p1 }));
+      break;
     case 'match-2p': {
       // P2 — останній підключений геймпад; P1 — клавіатура (+ перший геймпад, якщо їх два).
       const p2 = c.pads[c.pads.length - 1];

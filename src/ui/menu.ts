@@ -4,6 +4,7 @@ import { PlayerSettings, Settings, loadSettings, saveSettings } from './settings
 
 export type MenuChoice =
   | { kind: 'match-ai'; system: ScoringSystem; level: AiLevelId }
+  | { kind: 'ai-vs-ai'; system: ScoringSystem; p1: AiLevelId; p2: AiLevelId }
   | { kind: 'match-2p'; system: ScoringSystem; pads: number[] }
   | { kind: 'hit-drill' }
   | { kind: 'shot-lab' };
@@ -20,6 +21,7 @@ export class Menu {
   private readonly el: HTMLDivElement;
   private system: ScoringSystem = SCORING['3x15'];
   private aiLevel: AiLevelId = 'medium';
+  private aiLevelP1: AiLevelId = 'hard';
   private index = 0;
   private view: 'main' | 'settings' = 'main';
   readonly settings: Settings = loadSettings();
@@ -102,6 +104,20 @@ export class Menu {
         hint: pads.length ? `P1 — клавіатура${pads.length > 1 ? ' + геймпад 1' : ''}, P2 — геймпад ${pads.length > 1 ? 2 : 1}` : 'Підключи геймпад і натисни на ньому будь-яку кнопку',
         disabled: pads.length === 0,
         act: () => this.pick({ kind: 'match-2p', system: this.system, pads }),
+      },
+      {
+        label: `AI проти AI · ${AI_LEVELS[this.aiLevelP1].name} vs ${AI_LEVELS[this.aiLevel].name}`,
+        hint: 'Подивитися матч: знизу — «AI знизу», зверху — «Складність AI»',
+        act: () => this.pick({ kind: 'ai-vs-ai', system: this.system, p1: this.aiLevelP1, p2: this.aiLevel }),
+      },
+      {
+        label: `AI знизу: ${AI_LEVELS[this.aiLevelP1].name}`,
+        hint: 'Рівень нижнього AI в режимі «AI проти AI»',
+        act: () => {
+          const order: AiLevelId[] = ['easy', 'medium', 'hard'];
+          this.aiLevelP1 = order[(order.indexOf(this.aiLevelP1) + 1) % order.length];
+          this.render();
+        },
       },
       { label: 'Тренування ударів', hint: 'Робот подає — ти повертаєш', act: () => this.pick({ kind: 'hit-drill' }) },
       { label: 'Лабораторія ударів', hint: 'Фізика польоту волана', act: () => this.pick({ kind: 'shot-lab' }) },

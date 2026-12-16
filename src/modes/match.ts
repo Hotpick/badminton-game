@@ -41,6 +41,8 @@ export interface MatchConfig {
   /** Індекс геймпада, який P1 використовує разом із клавіатурою (якщо вільний). */
   p1Pad: number | null;
   settings: Settings;
+  /** Якщо задано — P1 теж AI (режим «AI проти AI»). */
+  p1Ai?: AiLevelId;
 }
 
 type Phase = 'serve' | 'rally' | 'point' | 'over';
@@ -84,11 +86,15 @@ export class MatchMode implements Mode {
 
   constructor(readonly config: MatchConfig) {
     this.match = newMatch(config.system, coinToss());
-    const p1Parts: Controller[] = [new KeyboardController()];
-    if (config.p1Pad !== null) p1Parts.push(new GamepadController(config.p1Pad));
-    const p1 = new MergedController(p1Parts);
-    // Асисти людей — з налаштувань; AI їх вимикає для себе сам.
+    // Асисти людей — з налаштувань; AI їх вимикає для себе сам (тому створюється після).
     for (const i of [0, 1] as const) Object.assign(this.world.assist[i], config.settings.players[i]);
+    let p1: Controller;
+    if (config.p1Ai) p1 = new AiPlayer(this.world, 1, AI_LEVELS[config.p1Ai]);
+    else {
+      const p1Parts: Controller[] = [new KeyboardController()];
+      if (config.p1Pad !== null) p1Parts.push(new GamepadController(config.p1Pad));
+      p1 = new MergedController(p1Parts);
+    }
     let p2: Controller;
     if (config.opponent.kind === 'ai') p2 = new AiPlayer(this.world, -1, AI_LEVELS[config.opponent.level]);
     else {
@@ -96,7 +102,9 @@ export class MatchMode implements Mode {
       p2 = config.settings.p2Relative ? new FlippedController(pad) : pad;
     }
     this.controllers = [p1, p2];
-    this.names = ['P1', config.opponent.kind === 'ai' ? 'AI' : 'P2'];
+    this.names = config.p1Ai && config.opponent.kind === 'ai'
+      ? [`AI ${AI_LEVELS[config.p1Ai].name}`, `AI ${AI_LEVELS[config.opponent.level].name}`]
+      : ['P1', config.opponent.kind === 'ai' ? 'AI' : 'P2'];
 
     this.worldLayer.sortableChildren = true;
     this.layer.addChild(this.ground, this.worldLayer);
@@ -123,7 +131,7 @@ export class MatchMode implements Mode {
   }
 
   usesPad(index: number): boolean {
-    return this.config.p1Pad === index || (this.config.opponent.kind === 'gamepad' && this.config.opponent.index === index);
+    return (!this.config.p1Ai && this.config.p1Pad === index) || (this.config.opponent.kind === 'gamepad' && this.config.opponent.index === index);
   }
 
   private setPhase(p: Phase): void {
@@ -178,7 +186,7 @@ export class MatchMode implements Mode {
           this.setPhase('rally');
         }
         // Підпис удару — для людей (у грі вдвох — з іменем гравця).
-        const human = e.side === 1 || this.config.opponent.kind === 'gamepad';
+        const human = (e.side === 1 && !this.config.p1Ai) || (e.side === -1 && this.config.opponent.kind === 'gamepad');
         if (human) {
           const name = this.config.opponent.kind === 'gamepad' ? `${this.names[idOf(e.side)]}: ` : '';
           const t = TIMING_LABEL[e.timing];
@@ -199,6 +207,8 @@ export class MatchMode implements Mode {
     }
 
     if (this.phase === 'point' && this.phaseTime > 1.8) this.setupServe();
+    // AI проти AI: після матчу — новий матч сам.
+    if (this.phase === 'over' && this.config.p1Ai && this.phaseTime > 6) this.restart();
   }
 
   private endRally(winner: PlayerId, reason: FaultReason): void {
@@ -252,24 +262,29 @@ export class MatchMode implements Mode {
 
   onKey(e: KeyboardEvent): boolean {
     if (this.phase === 'over' && (e.code === 'Enter' || e.code === 'KeyN')) {
-      Object.assign(this.match, newMatch(this.config.system, coinToss()));
-      this.stats = { rallies: 0, longest: 0, shots: 0 };
-      this.setupServe();
-      this.announceToss();
+      this.restart();
       return true;
     }
     return false;
   }
 
+  private restart(): void {
+    Object.assign(this.match, newMatch(this.config.system, coinToss()));
+    this.stats = { rallies: 0, longest: 0, shots: 0 };
+    this.setupServe();
+    this.announceToss();
+  }
+
   panelHtml(): string {
     const m = this.match;
     const l = this.lastRally;
-    const serving = this.phase === 'serve' && m.server === 0;
+    const serving = this.phase === 'serve' && m.server === 0 && !this.config.p1Ai;
     return `
       <h2>Матч</h2>
       <dl class="stats">
         <dt>Система</dt><dd>${m.system.name}</dd>
-        <dt>Суперник</dt><dd>${this.controllers[1].label}</dd>
+        ${this.config.p1Ai ? `<dt>Знизу</dt><dd>${this.controllers[0].label}</dd>` : ''}
+        <dt>${this.config.p1Ai ? 'Зверху' : 'Суперник'}</dt><dd>${this.controllers[1].label}</dd>
         <dt>Гейми</dt><dd>${m.games[0]} : ${m.games[1]}</dd>
         <dt>Рахунок</dt><dd>${m.points[0]} : ${m.points[1]}</dd>
         <dt>Подає</dt><dd>${this.names[m.server]} (${serveFromRight(m) ? 'праве' : 'ліве'} поле)</dd>
@@ -289,11 +304,13 @@ export class MatchMode implements Mode {
         <dt>Найдовший</dt><dd>${this.stats.longest} ударів</dd>
         <dt>Середній</dt><dd>${this.stats.rallies ? (this.stats.shots / this.stats.rallies).toFixed(1) : '—'}</dd>
       </dl>
+      ${this.config.p1Ai ? '<p class="sub">Глядацький режим: <kbd>T</kbd> — сповільнення, <kbd>Esc</kbd> — пауза, <kbd>M</kbd> — меню. Після матчу новий починається сам.</p>' : ''}
+${this.config.p1Ai ? '' : `
       <h2>Керування</h2>
       <ul class="keys">
         <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> рух / приціл · <kbd>J</kbd><kbd>K</kbd><kbd>L</kbd><kbd>I</kbd> удари</li>
         <li><kbd>U</kbd> slice · <kbd>O</kbd> обман · <kbd>Space</kbd> split-step · <kbd>Shift</kbd> випад/стрибок</li>
         <li><kbd>M</kbd> меню · <kbd>Esc</kbd> пауза</li>
-      </ul>`;
+      </ul>`}`;
   }
 }
