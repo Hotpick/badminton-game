@@ -158,6 +158,7 @@ export class AthletePose {
   private launch: Vec3 | null = null;
   private lungeStart = -1;
   private braking = 0;
+  private sink = 0;
 
   sample(p: PlayerState, alpha: number, shuttle: Vec3 | null, serving: boolean, hit: Hit | null, reaction: Reaction | null): Pose {
     const local = (right = 0, forward = 0, up = 0) => v3(p.side * right, -p.side * forward, up);
@@ -423,8 +424,9 @@ export class AthletePose {
 
       if (swinging) {
         // Запас згину перед приземленням. Після контакту коригуємо висоту
-        // таза, а не позицію взуття.
-        const reach = Math.sqrt(Math.max(0.001, 0.955 ** 2 - (point.z - socket.z) ** 2));
+        // таза, а не позицію взуття. Досяжність рахуємо від уже опущеного
+        // таза, тож відстала стопа не перескакує до нього за один кадр.
+        const reach = Math.sqrt(Math.max(0.001, 0.955 ** 2 - (point.z - socket.z + this.sink) ** 2));
         const horizontal = limit(v3(point.x - socket.x, point.y - socket.y), reach);
         point = v3(socket.x + horizontal.x, socket.y + horizontal.y, Math.max(0, point.z));
         f.yaw = rotate(f.yaw, yaw, 13);
@@ -435,7 +437,10 @@ export class AthletePose {
     const footL = place(0, -1);
     const footR = place(1, 1);
     const ceiling = (h: Vec3, f: Vec3) => f.z + Math.sqrt(Math.max(0, 0.959 ** 2 - distance(h, f) ** 2));
-    const compress = Math.max(0, hipL.z - ceiling(hipL, footL), hipR.z - ceiling(hipR, footR));
+    // Таз опускається одразу, щойно нога не дістає опори, а піднімається
+    // плавно: коли відстала стопа відривається, тіло не підскакує.
+    const needed = Math.max(0, hipL.z - ceiling(hipL, footL), hipR.z - ceiling(hipR, footR));
+    const compress = this.sink = reset ? needed : Math.max(needed, this.sink - 1.4 * Math.max(0, dt));
     hip.z -= compress;
     hipL.z -= compress;
     hipR.z -= compress;
