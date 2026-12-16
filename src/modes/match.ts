@@ -2,7 +2,8 @@ import { Container, Graphics } from 'pixi.js';
 import { TrainingBot } from '../ai/trainingBot';
 import { GamepadController, MergedController } from '../input/gamepad';
 import { KeyboardController } from '../input/keyboard';
-import { Controller } from '../input/types';
+import { Controller, FlippedController } from '../input/types';
+import type { Settings } from '../ui/settings';
 import { lookAhead } from '../render/cameraRig';
 import { createNet } from '../render/court';
 import { P1_PALETTE, P2_PALETTE, PlayerView } from '../render/playerView';
@@ -39,9 +40,14 @@ export interface MatchConfig {
   opponent: Opponent;
   /** Індекс геймпада, який P1 використовує разом із клавіатурою (якщо вільний). */
   p1Pad: number | null;
+  settings: Settings;
 }
 
 type Phase = 'serve' | 'rally' | 'point' | 'over';
+
+const coinToss = (): PlayerId => (Math.random() < 0.5 ? 0 : 1);
+
+const TIMING_LABEL: Record<string, string> = { perfect: 'Perfect', good: 'Good', early: 'Early', late: 'Late', none: '' };
 
 const REASON: Record<FaultReason, string> = {
   in: 'В полі',
@@ -77,11 +83,18 @@ export class MatchMode implements Mode {
   private onChange: () => void = () => {};
 
   constructor(readonly config: MatchConfig) {
-    this.match = newMatch(config.system, 0);
+    this.match = newMatch(config.system, coinToss());
     const p1Parts: Controller[] = [new KeyboardController()];
     if (config.p1Pad !== null) p1Parts.push(new GamepadController(config.p1Pad));
     const p1 = new MergedController(p1Parts);
-    const p2 = config.opponent.kind === 'bot' ? new TrainingBot(this.world, -1) : new GamepadController(config.opponent.index);
+    // Асисти людей — з налаштувань; бот вмикає свої сам.
+    for (const i of [0, 1] as const) Object.assign(this.world.assist[i], config.settings.players[i]);
+    let p2: Controller;
+    if (config.opponent.kind === 'bot') p2 = new TrainingBot(this.world, -1);
+    else {
+      const pad = new GamepadController(config.opponent.index);
+      p2 = config.settings.p2Relative ? new FlippedController(pad) : pad;
+    }
     this.controllers = [p1, p2];
     this.names = ['P1', config.opponent.kind === 'bot' ? 'Бот' : 'P2'];
 
@@ -94,6 +107,11 @@ export class MatchMode implements Mode {
 
     this.scoreboard = new Scoreboard(this.names);
     this.setupServe();
+    this.announceToss();
+  }
+
+  private announceToss(): void {
+    toast([{ text: 'Жеребкування' }, { text: `Першим подає ${this.names[this.match.server]}`, cls: 'ok' }], 2000);
   }
 
   setOnChange(fn: () => void): void {
@@ -102,6 +120,10 @@ export class MatchMode implements Mode {
 
   dispose(): void {
     this.scoreboard.dispose();
+  }
+
+  usesPad(index: number): boolean {
+    return this.config.p1Pad === index || (this.config.opponent.kind === 'gamepad' && this.config.opponent.index === index);
   }
 
   private setPhase(p: Phase): void {
@@ -155,7 +177,13 @@ export class MatchMode implements Mode {
           this.world.confine = [null, null];
           this.setPhase('rally');
         }
-        if (e.side === 1) toast([{ text: SHOT_NAMES[e.shot] }, { text: e.timing === 'perfect' ? 'Perfect' : e.timing === 'good' ? 'Good' : e.timing === 'none' ? '' : e.timing === 'early' ? 'Early' : 'Late', cls: e.timing === 'perfect' || e.timing === 'good' ? 'ok' : 'warn' }], 800);
+        // Підпис удару — для людей (у грі вдвох — з іменем гравця).
+        const human = e.side === 1 || this.config.opponent.kind === 'gamepad';
+        if (human) {
+          const name = this.config.opponent.kind === 'gamepad' ? `${this.names[idOf(e.side)]}: ` : '';
+          const t = TIMING_LABEL[e.timing];
+          toast([{ text: name + SHOT_NAMES[e.shot] }, { text: t, cls: e.timing === 'perfect' || e.timing === 'good' ? 'ok' : 'warn' }], 800);
+        }
       } else if (this.phase === 'rally' && e.type === 'land') {
         const hitter = this.world.lastHitter === null ? null : idOf(this.world.lastHitter);
         const res = judgeRally(this.match, { kind: 'land', x: e.pos.x, y: e.pos.y, hitNet: e.hitNet, hitter, serve: this.world.serveInFlight });
@@ -224,9 +252,10 @@ export class MatchMode implements Mode {
 
   onKey(e: KeyboardEvent): boolean {
     if (this.phase === 'over' && (e.code === 'Enter' || e.code === 'KeyN')) {
-      Object.assign(this.match, newMatch(this.config.system, 0));
+      Object.assign(this.match, newMatch(this.config.system, coinToss()));
       this.stats = { rallies: 0, longest: 0, shots: 0 };
       this.setupServe();
+      this.announceToss();
       return true;
     }
     return false;
@@ -245,6 +274,7 @@ export class MatchMode implements Mode {
         <dt>Рахунок</dt><dd>${m.points[0]} : ${m.points[1]}</dd>
         <dt>Подає</dt><dd>${this.names[m.server]} (${serveFromRight(m) ? 'праве' : 'ліве'} поле)</dd>
       </dl>
+      ${this.phase === 'serve' && m.server === 1 && this.config.opponent.kind === 'gamepad' ? '<p class="warn">Подає P2 (геймпад): A — висока, B — коротка, X — flick, Y — drive.</p>' : ''}
       ${serving ? '<p class="warn">Твоя подача: J — висока, K — коротка, L — flick, I — drive. Подавай по діагоналі в підсвічене поле.</p>' : ''}
       ${m.winner !== null ? `<p class="ok">Матч завершено — переміг ${this.names[m.winner]}. <kbd>Enter</kbd> — новий матч.</p>` : ''}
       <h2>Останній розіграш</h2>

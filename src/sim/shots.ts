@@ -211,7 +211,12 @@ export function planShot(type: ShotType, ctx: ContactContext, rand: () => number
   // Напрямок: приціл убік; без прицілу — уздовж лінії від точки контакту.
   const w = COURT.singlesHalfWidth - 0.35;
   let x: number;
-  if (spec.forceDir) {
+  if (ctx.serving) {
+    // Подача — завжди по діагоналі: центр поля прийому, приціл зсуває до центральної чи бокової лінії.
+    const diag = Math.abs(ctx.contact.x) > 0.05 ? -Math.sign(ctx.contact.x) : -ctx.side;
+    const mag = Math.min(w, Math.max(0.3, 1.2 + diag * ctx.aim.x * 0.9));
+    x = diag * mag;
+  } else if (spec.forceDir) {
     const from = Math.abs(ctx.contact.x) > 0.3 ? Math.sign(ctx.contact.x) : ctx.side;
     x = (spec.forceDir === 'cross' ? -from : from) * w * 0.8;
   } else if (Math.abs(ctx.aim.x) >= 0.3) {

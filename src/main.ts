@@ -5,6 +5,7 @@ import { Mode } from './modes/mode';
 import { ShotLab } from './modes/shotLab';
 import { MatchMode } from './modes/match';
 import { Menu, MenuChoice, connectedPads } from './ui/menu';
+import { PauseScreen } from './ui/pauseScreen';
 import { createCourt } from './render/court';
 import { COLORS, VIEW_H, VIEW_W, toGround } from './render/view';
 import { FixedLoop } from './sim/loop';
@@ -51,28 +52,54 @@ function setMode(next: Mode): void {
 function fromMenu(c: MenuChoice): void {
   switch (c.kind) {
     case 'match-bot':
-      setMode(new MatchMode({ system: c.system, opponent: { kind: 'bot' }, p1Pad: connectedPads()[0] ?? null }));
+      setMode(new MatchMode({ system: c.system, opponent: { kind: 'bot' }, p1Pad: connectedPads()[0] ?? null, settings: menu.settings }));
       break;
     case 'match-2p': {
       // P2 — останній підключений геймпад; P1 — клавіатура (+ перший геймпад, якщо їх два).
       const p2 = c.pads[c.pads.length - 1];
-      setMode(new MatchMode({ system: c.system, opponent: { kind: 'gamepad', index: p2 }, p1Pad: c.pads.length > 1 ? c.pads[0] : null }));
+      setMode(new MatchMode({ system: c.system, opponent: { kind: 'gamepad', index: p2 }, p1Pad: c.pads.length > 1 ? c.pads[0] : null, settings: menu.settings }));
       break;
     }
     case 'hit-drill':
-      setMode(new HitDrill());
+      setMode(new HitDrill(menu.settings.players[0]));
       break;
     case 'shot-lab':
       setMode(new ShotLab());
       break;
   }
-  loop.paused = false;
+  setPaused(false);
 }
 
 const menu = new Menu(fromMenu);
 
+function setPaused(on: boolean, reason = 'Гру зупинено'): void {
+  loop.paused = on;
+  if (on && !menu.open) pause.show(reason);
+  else pause.hide();
+  renderPanel();
+}
+
+function toggleMenu(): void {
+  if (menu.open) menu.hide();
+  else {
+    pause.hide();
+    menu.show();
+  }
+}
+
+const pause = new PauseScreen({
+  togglePause: () => {
+    if (!menu.open) setPaused(!loop.paused);
+  },
+  openMenu: toggleMenu,
+  padLost: (i) => {
+    if (!menu.open && mode.usesPad?.(i)) setPaused(true, `Геймпад ${i + 1} відключився — підключи його й натисни Start`);
+  },
+});
+
 app.ticker.add((t) => {
   const dt = t.deltaMS / 1000;
+  pause.poll();
   const frozen = loop.paused || menu.open;
   mode.render(menu.open ? 0 : loop.advance(dt));
   rig.update(mode.cameraPoints?.() ?? [], frozen ? 0 : dt * loop.timeScale);
@@ -97,8 +124,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
   if (e.repeat) return;
   if (e.code === 'KeyM') {
-    if (menu.open) menu.hide();
-    else menu.show();
+    toggleMenu();
     return;
   }
   if (menu.onKey(e)) return;
@@ -109,8 +135,7 @@ window.addEventListener('keydown', (e) => {
       return;
     case 'KeyP':
     case 'Escape':
-      loop.paused = !loop.paused;
-      renderPanel();
+      setPaused(!loop.paused);
       return;
     case 'Period':
       if (loop.paused) loop.stepOnce();
@@ -123,7 +148,7 @@ window.addEventListener('keydown', (e) => {
 function renderPanel(): void {
   panel.innerHTML = `
     <h1>${mode.title}</h1>
-    <p class="sub"><kbd>M</kbd> меню · <kbd>T</kbd> сповільнення${loop.timeScale < 1 ? ' <span class="warn">увімк.</span>' : ''} · <kbd>P</kbd>/<kbd>Esc</kbd> пауза${loop.paused ? ' <span class="warn">увімк.</span>' : ''}</p>
+    <p class="sub"><kbd>M</kbd> меню · <kbd>T</kbd> сповільнення${loop.timeScale < 1 ? ' <span class="warn">увімк.</span>' : ''} · <kbd>P</kbd>/<kbd>Esc</kbd>/Start пауза${loop.paused ? ' <span class="warn">увімк.</span>' : ''}</p>
     ${mode.panelHtml()}
   `;
   mode.bindPanel?.(panel);
@@ -139,7 +164,7 @@ function queuePanel(): void {
   });
 }
 
-setMode(new HitDrill());
+setMode(new HitDrill(menu.settings.players[0]));
 menu.show();
 
 // Лише для розробки: доступ до поточного режиму з консолі браузера.

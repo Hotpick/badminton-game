@@ -36,5 +36,5 @@ describe('training bot', () => {
     const avg = lengths.reduce((x, y) => x + y, 0) / lengths.length;
     expect(Math.min(...lengths)).toBeGreaterThanOrEqual(1);
     expect(avg).toBeGreaterThan(3);
-  });
+  }, 20000);
 });

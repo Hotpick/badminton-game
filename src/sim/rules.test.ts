@@ -1,6 +1,10 @@
+import { SIM_DT } from './constants';
+import { World } from './world';
+import { emptyInput, ShotFamily, PlayerInput } from '../input/types';
+import type { Side } from './player';
 import { describe, expect, it } from 'vitest';
 import { COURT } from './constants';
-import { MatchState, PlayerId, SCORING, awardPoint, gameWinner, inBox, judgeRally, newMatch, receivingBox, serveFromRight, serviceBox } from './rules';
+import { MatchState, PlayerId, SCORING, awardPoint, gameWinner, inBox, judgeRally, newMatch, receivingBox, serveFromRight, serveSpot, serviceBox } from './rules';
 
 function play(m: MatchState, seq: string): ReturnType<typeof awardPoint>[] {
   return [...seq].map((c) => awardPoint(m, Number(c) as PlayerId));
@@ -113,5 +117,38 @@ describe('judging a rally', () => {
   });
   it('shuttle hitting a player loses the point for that player', () => {
     expect(judgeRally(m, { kind: 'body', hitBy: 1, hitter: 0 })).toEqual({ winner: 0, reason: 'body' });
+  });
+});
+
+describe('serve without aim', () => {
+  it('lands diagonally in the receiving court for both players, both courts, short and high', () => {
+    for (const side of [1, -1] as Side[])
+      for (const right of [true, false])
+        for (const fam of ['soft', 'high'] as ShotFamily[]) {
+          const w = new World();
+          w.rand = () => 0.5;
+          const i = side === 1 ? 0 : 1;
+          const sp = serveSpot(side, right, false);
+          w.players[i].pos = { ...sp };
+          w.players[i].prevPos = { ...sp };
+          const rp = serveSpot(-side as Side, right, true);
+          w.players[1 - i].pos = { ...rp };
+          w.players[1 - i].prevPos = { ...rp };
+          w.giveServe(side);
+          let land: { x: number; y: number } | null = null;
+          for (let t = 0; t < 4 && !land; t += SIM_DT) {
+            const inp = emptyInput();
+            if (t < 0.25) {
+              inp.shot[fam] = true;
+              if (t < SIM_DT * 1.5) inp.shotPressed = fam;
+            }
+            const inputs: [PlayerInput | null, PlayerInput | null] = [null, null];
+            inputs[i] = inp;
+            w.step(inputs);
+            for (const e of w.drainEvents()) if (e.type === 'land') land = e.pos;
+          }
+          expect(land, `${side} ${right} ${fam}`).not.toBeNull();
+          expect(inBox(serviceBox(-side as Side, right), land!.x, land!.y), `${side} ${right} ${fam}`).toBe(true);
+        }
   });
 });

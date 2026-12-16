@@ -1,6 +1,6 @@
 import { PlayerInput, emptyInput } from '../input/types';
 import { SIM_DT, inSinglesCourt } from './constants';
-import { Assist, PLAYER, PlayerState, Side, createPlayer, inReach, stepPlayer } from './player';
+import { Assist, PLAYER, PlayerState, Side, createPlayer, inReach, requestSplit, stepPlayer } from './player';
 import type { Box } from './rules';
 import {
   ContactContext,
@@ -63,14 +63,19 @@ export type WorldEvent = ContactEvent | LandEvent | BodyEvent | { type: 'whiff';
 export interface PlayerAssist extends Assist {
   /** Відпуск кнопки раніше за ідеальний момент — замах сам чекає на волан. */
   autoTiming: boolean;
+  /** Після свого удару — split-step так, щоб приземлитися в момент удару суперника. */
+  autoSplit: boolean;
 }
+
+/** Скільки триває split-step у повітрі (≈ 2·vz/g). */
+const SPLIT_AIR = 0.2;
 
 export class World {
   readonly players: [PlayerState, PlayerState] = [createPlayer(1), createPlayer(-1)];
   readonly shuttle: ShuttleState = createShuttle();
   readonly assist: [PlayerAssist, PlayerAssist] = [
-    { autoReturn: false, autoTiming: false },
-    { autoReturn: false, autoTiming: false },
+    { autoReturn: false, autoTiming: false, autoSplit: false },
+    { autoReturn: false, autoTiming: false, autoSplit: false },
   ];
   lastHitter: Side | null = null;
   /** Перед подачею гравці мають стояти у своїх полях подачі. */
@@ -85,10 +90,49 @@ export class World {
    */
   private path: Vec3[] = [];
   private pathT0 = 0;
+  /** Чи асист уже зробив split-step у цьому польоті. */
+  private splitDone: [boolean, boolean] = [false, false];
 
   private cachePath(from: Vec3, vel: Vec3): void {
     this.path = predictFlight(from, vel).samples;
     this.pathT0 = this.time;
+    this.splitDone = [false, false];
+  }
+
+  /**
+   * Асист split-step: поки волан летить до суперника, щокроку оцінюємо момент його удару
+   * і стрибаємо так, щоб приземлитися саме тоді.
+   */
+  private autoSplitStep(i: 0 | 1): void {
+    const p = this.players[i];
+    if (!this.assist[i].autoSplit || this.splitDone[i]) return;
+    if (this.shuttle.phase !== 'flight' || this.lastHitter !== p.side) return;
+    if (p.swing && p.swing.phase !== 'recover') return;
+    const oi = i === 0 ? 1 : 0;
+    const opp = this.players[oi];
+    const released = opp.swing && opp.swing.swingAt !== null ? this.idealTime[oi] : null;
+    const t = released ?? this.estimateReturnTime(opp.side);
+    if (t !== null && this.time >= t - SPLIT_AIR && requestSplit(p)) this.splitDone[i] = true;
+  }
+
+  /**
+   * Приблизно коли суперник відіб'є: посередині між входом волана в його зону досяжності
+   * і найзручнішою для нього точкою (з його поточної позиції — суперник ще рухатиметься назустріч).
+   * Якщо недосяжно — незадовго до приземлення.
+   */
+  private estimateReturnTime(receiver: Side): number | null {
+    const r = this.playerOf(receiver);
+    let best: { k: number; err: number } | null = null;
+    let first: number | null = null;
+    for (let k = 0; k < this.path.length; k++) {
+      const p = this.path[k];
+      if (p.y * receiver <= 0 || !inReach(r, p)) continue;
+      first ??= k;
+      const err = positionError(receiver, r.pos, r.z, p);
+      if (!best || err < best.err - 1e-9) best = { k, err };
+    }
+    if (best && first !== null) return this.pathT0 + ((first + best.k) / 2) * SIM_DT;
+    return this.path.length ? this.pathT0 + (this.path.length - 12) * SIM_DT : null;
   }
 
   /** Решта траєкторії поточного польоту: [час, позиція]. Порожньо, якщо волан не летить. */
@@ -140,6 +184,7 @@ export class World {
     for (let i = 0; i < 2; i++) {
       const p = this.players[i];
       const input = inputs[i] ?? emptyInput();
+      this.autoSplitStep(i as 0 | 1);
       stepPlayer(p, input, this.assist[i]);
       const box = this.confine[i];
       if (box) {

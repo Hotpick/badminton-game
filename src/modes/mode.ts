@@ -19,6 +19,8 @@ export interface Mode {
   setOnChange(fn: () => void): void;
   /** Прибрати HTML-елементи режиму при виході. */
   dispose?(): void;
+  /** Чи цей геймпад керує гравцем (для автопаузи при відключенні). */
+  usesPad?(index: number): boolean;
   /** Точки, які камера має тримати в кадрі (волан у польоті тощо). */
   cameraPoints?(): Vec3[];
 }

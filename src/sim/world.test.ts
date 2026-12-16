@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { emptyInput } from '../input/types';
 import { SIM_DT } from './constants';
+import { gradeSplit } from './player';
 import { serviceBox } from './rules';
+import { TrainingBot } from '../ai/trainingBot';
 import { solveAngleForSpeed } from './trajectory';
 import { v3 } from './vec3';
 import { World } from './world';
@@ -30,5 +32,33 @@ describe('world', () => {
     for (let t = 0; t < 2; t += SIM_DT) w.step([{ ...emptyInput(), move: { x: -1, y: -1 } }, null]);
     expect(w.players[0].pos.x).toBeGreaterThanOrEqual(0);
     expect(w.players[0].pos.y).toBeGreaterThan(1.98);
+  });
+
+  it('auto split-step lands around the opponent hit', () => {
+    for (const seed of [0.1, 0.3, 0.5, 0.7]) {
+      const w = new World();
+      w.rand = () => 0.5;
+      const bot = new TrainingBot(w, -1, 0.2, () => seed);
+      const p1 = new TrainingBot(w, 1, 0.2, () => seed);
+      w.assist[0].autoSplit = true;
+      w.players[0].pos = { x: 0.45, y: 2.6 };
+      w.giveServe(1);
+      const hits: number[] = [];
+      const lands: number[] = [];
+      let wasSplit = false;
+      for (let t = 0; t < 30; t += SIM_DT) {
+        w.step([p1.poll(), bot.poll()]);
+        const isSplit = w.players[0].mode === 'split';
+        if (wasSplit && !isSplit) lands.push(w.time);
+        wasSplit = isSplit;
+        for (const e of w.drainEvents()) if (e.type === 'contact' && e.side === -1) hits.push(w.time);
+        if (w.shuttle.phase === 'landed') break;
+      }
+      expect(hits.length).toBeGreaterThan(0);
+      // На кожен удар суперника — приземлення split-step у межах «Good» (±160 мс) щонайменше в 75% випадків.
+      const grades = hits.map((h) => gradeSplit(lands.reduce((a, b) => (Math.abs(b - h) < Math.abs(a - h) ? b : a), -99), h));
+      const good = grades.filter((g) => g === 'perfect' || g === 'good').length;
+      expect(good).toBeGreaterThanOrEqual(Math.ceil(hits.length * 0.75));
+    }
   });
 });

@@ -48,3 +48,19 @@ export function clampUnit(v: { x: number; y: number }): { x: number; y: number }
   const n = Math.hypot(v.x, v.y);
   return n > 1 ? { x: v.x / n, y: v.y / n } : v;
 }
+
+/**
+ * Керування «відносно гравця» для P2: він стоїть обличчям до камери, тож «вгору» на стіку
+ * має означати «до сітки» (вниз екрана). Перевертає рух і приціл.
+ */
+export class FlippedController implements Controller {
+  readonly label: string;
+  constructor(private readonly inner: Controller) {
+    this.label = inner.label;
+  }
+  poll(): PlayerInput {
+    const i = this.inner.poll();
+    i.move = { x: -i.move.x, y: -i.move.y };
+    return i;
+  }
+}

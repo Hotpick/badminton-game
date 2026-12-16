@@ -70,3 +70,9 @@ dl.stats dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; 
 #menu li.sel div { color: var(--accent); }
 #menu li.off { opacity: .45; cursor: default; }
 #menu .foot { color: var(--muted); font-size: 11px; margin: 12px 0 0; }
+#pause { position: absolute; inset: 0; display: none; place-items: center; background: rgba(8, 12, 16, .55); }
+#pause.show { display: grid; }
+#pause .card { background: var(--panel); border: 1px solid #2a3a46; border-radius: 6px; padding: 16px 22px; text-align: center; }
+#pause h1 { margin: 0 0 6px; font-size: 18px; letter-spacing: .1em; text-transform: uppercase; }
+#pause p { margin: 4px 0; }
+#pause .foot { color: var(--muted); font-size: 11px; margin-top: 10px; }

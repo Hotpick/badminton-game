@@ -14,6 +14,8 @@ export class GamepadController implements Controller {
   private prevSplit = false;
   private prevExplosive = false;
   private prevShot: Record<ShotFamily, boolean> = { high: false, soft: false, power: false, flat: false };
+  /** Перше опитування лише запам'ятовує кнопки: натиск «A» в меню не має стати ударом у грі. */
+  private primed = false;
 
   constructor(private readonly index: number) {
     this.label = `Геймпад ${index + 1}`;
@@ -44,6 +46,12 @@ export class GamepadController implements Controller {
     if (pad.buttons[14]?.pressed) x = -1;
     if (pad.buttons[15]?.pressed) x = 1;
 
+    if (!this.primed) {
+      this.primed = true;
+      for (const f of SHOT_FAMILIES) this.prevShot[f] = !!pad.buttons[BTN_SHOT[f]]?.pressed;
+      this.prevSplit = (pad.buttons[BTN_RT]?.value ?? 0) > 0.4;
+      this.prevExplosive = (pad.buttons[BTN_LT]?.value ?? 0) > 0.4;
+    }
     const split = (pad.buttons[BTN_RT]?.value ?? 0) > 0.4;
     const explosive = (pad.buttons[BTN_LT]?.value ?? 0) > 0.4;
     const shot = { high: false, soft: false, power: false, flat: false };

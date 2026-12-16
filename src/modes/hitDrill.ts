@@ -16,6 +16,7 @@ import { lerp, v3 } from '../sim/vec3';
 import { ContactEvent, World } from '../sim/world';
 import { toast } from '../ui/toast';
 import { Mode, fmt } from './mode';
+import type { PlayerSettings } from '../ui/settings';
 
 /** Що подає робот. */
 type DrillKind = 'mixed' | 'rear' | 'front' | 'defence' | 'serve';
@@ -107,8 +108,13 @@ export class HitDrill implements Mode {
 
   private onChange: () => void = () => {};
 
-  constructor() {
+  constructor(settings?: PlayerSettings) {
     this.controller = new MergedController([new KeyboardController(), new GamepadController(0)]);
+    if (settings) {
+      this.world.assist[0].autoTiming = settings.autoTiming;
+      this.world.assist[0].autoReturn = settings.autoReturn;
+      this.autoSplit = settings.autoSplit;
+    }
     this.worldLayer.sortableChildren = true;
     this.layer.addChild(this.ground, this.worldLayer, this.hud);
     this.ground.addChild(this.overlay, this.robotView.ground, this.playerView.ground, this.shuttleView.shadow);

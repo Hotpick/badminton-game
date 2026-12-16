@@ -1,4 +1,5 @@
 import { SCORING, ScoringSystem } from '../sim/rules';
+import { PlayerSettings, Settings, loadSettings, saveSettings } from './settings';
 
 export type MenuChoice =
   | { kind: 'match-bot'; system: ScoringSystem }
@@ -18,7 +19,10 @@ export class Menu {
   private readonly el: HTMLDivElement;
   private system: ScoringSystem = SCORING['3x15'];
   private index = 0;
+  private view: 'main' | 'settings' = 'main';
+  readonly settings: Settings = loadSettings();
   open = false;
+  private padPrev = new Map<number, { up: boolean; down: boolean; a: boolean; b: boolean }>();
 
   constructor(private readonly onPick: (c: MenuChoice) => void) {
     this.el = document.createElement('div');
@@ -26,9 +30,59 @@ export class Menu {
     document.getElementById('stage')!.appendChild(this.el);
     window.addEventListener('gamepadconnected', () => this.open && this.render());
     window.addEventListener('gamepaddisconnected', () => this.open && this.render());
+    const tick = () => {
+      if (this.open) this.pollPads();
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+
+  /** Навігація геймпадом: хрестовина/стік — вибір, A — ок, B — назад. */
+  private pollPads(): void {
+    for (const pad of navigator.getGamepads?.() ?? []) {
+      if (!pad) continue;
+      const now = {
+        up: !!pad.buttons[12]?.pressed || (pad.axes[1] ?? 0) < -0.6,
+        down: !!pad.buttons[13]?.pressed || (pad.axes[1] ?? 0) > 0.6,
+        a: !!pad.buttons[0]?.pressed,
+        b: !!pad.buttons[1]?.pressed,
+      };
+      const prev = this.padPrev.get(pad.index) ?? { up: false, down: false, a: false, b: false };
+      this.padPrev.set(pad.index, now);
+      if (now.up && !prev.up) this.move(-1);
+      if (now.down && !prev.down) this.move(1);
+      if (now.a && !prev.a) this.activate();
+      if (now.b && !prev.b) this.back();
+    }
+  }
+
+  private move(d: number): void {
+    const n = this.items().length;
+    this.index = (this.index + d + n) % n;
+    this.render();
+  }
+
+  private activate(): void {
+    const it = this.items()[this.index];
+    if (it && !it.disabled) it.act();
+  }
+
+  private back(): void {
+    if (this.view === 'settings') {
+      this.view = 'main';
+      this.index = 0;
+      this.render();
+    }
+  }
+
+  private toggle(fn: () => void): void {
+    fn();
+    saveSettings(this.settings);
+    this.render();
   }
 
   private items(): { label: string; hint?: string; disabled?: boolean; act: () => void }[] {
+    if (this.view === 'settings') return this.settingsItems();
     const pads = connectedPads();
     return [
       { label: 'Матч проти бота', hint: 'Тимчасовий тренувальний бот (справжній AI — етап 6)', act: () => this.pick({ kind: 'match-bot', system: this.system }) },
@@ -48,6 +102,38 @@ export class Menu {
           this.render();
         },
       },
+      {
+        label: 'Налаштування',
+        hint: 'Асисти для кожного гравця, керування P2',
+        act: () => {
+          this.view = 'settings';
+          this.index = 0;
+          this.render();
+        },
+      },
+    ];
+  }
+
+  private settingsItems(): { label: string; hint?: string; disabled?: boolean; act: () => void }[] {
+    const on = (b: boolean) => (b ? 'увімк.' : 'вимк.');
+    const rows = (p: 0 | 1) => {
+      const s: PlayerSettings = this.settings.players[p];
+      const tag = `P${p + 1}`;
+      return [
+        { label: `${tag}: асист таймінгу — ${on(s.autoTiming)}`, hint: 'Можна відпускати кнопку раніше — замах дочекається волана', act: () => this.toggle(() => (s.autoTiming = !s.autoTiming)) },
+        { label: `${tag}: авто-повернення в центр — ${on(s.autoReturn)}`, act: () => this.toggle(() => (s.autoReturn = !s.autoReturn)) },
+        { label: `${tag}: авто split-step — ${on(s.autoSplit)}`, hint: 'Split-step сам у момент удару суперника', act: () => this.toggle(() => (s.autoSplit = !s.autoSplit)) },
+      ];
+    };
+    return [
+      ...rows(0),
+      ...rows(1),
+      {
+        label: `Керування P2: ${this.settings.p2Relative ? 'відносно гравця' : 'відносно екрана'}`,
+        hint: this.settings.p2Relative ? 'Стік вгору — до сітки (як у P1)' : 'Стік вгору — вгору екрана (від камери)',
+        act: () => this.toggle(() => (this.settings.p2Relative = !this.settings.p2Relative)),
+      },
+      { label: '← Назад', act: () => this.back() },
     ];
   }
 
@@ -58,6 +144,7 @@ export class Menu {
 
   show(): void {
     this.open = true;
+    this.view = 'main';
     this.render();
     this.el.classList.add('show');
   }
@@ -72,14 +159,14 @@ export class Menu {
     this.index = Math.min(this.index, items.length - 1);
     this.el.innerHTML = `
       <div class="card">
-        <h1>Бадмінтон</h1>
+        <h1>${this.view === 'settings' ? 'Налаштування' : 'Бадмінтон'}</h1>
         <ul>${items
           .map(
             (it, i) =>
               `<li data-i="${i}" class="${i === this.index ? 'sel' : ''} ${it.disabled ? 'off' : ''}"><div>${it.label}</div>${it.hint ? `<small>${it.hint}</small>` : ''}</li>`,
           )
           .join('')}</ul>
-        <p class="foot"><kbd>W</kbd>/<kbd>S</kbd> — вибір · <kbd>Enter</kbd> — ок · <kbd>M</kbd> — меню під час гри</p>
+        <p class="foot"><kbd>W</kbd>/<kbd>S</kbd> або хрестовина — вибір · <kbd>Enter</kbd>/A — ок · <kbd>Backspace</kbd>/B — назад · <kbd>M</kbd>/Select — меню</p>
       </div>`;
     this.el.querySelectorAll<HTMLLIElement>('li').forEach((li) =>
       li.addEventListener('click', () => {
@@ -96,8 +183,10 @@ export class Menu {
     if (e.code === 'KeyW' || e.code === 'ArrowUp') this.index = (this.index + items.length - 1) % items.length;
     else if (e.code === 'KeyS' || e.code === 'ArrowDown') this.index = (this.index + 1) % items.length;
     else if (e.code === 'Enter' || e.code === 'Space') {
-      const it = items[this.index];
-      if (!it.disabled) it.act();
+      this.activate();
+      return true;
+    } else if (e.code === 'Backspace' || e.code === 'Escape') {
+      this.back();
       return true;
     } else return true;
     this.render();
