@@ -4,7 +4,7 @@ import { KeyboardController } from '../input/keyboard';
 import { TouchController } from '../input/touch';
 import { Controller, type ShotFamily } from '../input/types';
 import { lookAhead } from '../render/cameraRig';
-import { createNet } from '../render/court';
+import { createNet, drawNet } from '../render/court';
 import { P1_PALETTE, P2_PALETTE, PlayerView } from '../render/playerView';
 import { ShuttleView } from '../render/shuttleView';
 import { previewInterception } from '../render/interception';
@@ -99,6 +99,7 @@ export class HitDrill implements Mode {
   private readonly worldLayer = new Container();
   private readonly overlay = new Graphics();
   private readonly hud = new Graphics();
+  private readonly net = createNet();
   private readonly playerView = new PlayerView(P1_PALETTE);
   private readonly robotView = new PlayerView(P2_PALETTE);
   private readonly shuttleView = new ShuttleView();
@@ -138,7 +139,7 @@ export class HitDrill implements Mode {
     this.worldLayer.sortableChildren = true;
     this.layer.addChild(this.ground, this.worldLayer, this.hud);
     this.ground.addChild(this.overlay, this.robotView.ground, this.playerView.ground, this.shuttleView.shadow);
-    this.worldLayer.addChild(createNet(), this.robotView.container, this.playerView.container, this.shuttleView.container);
+    this.worldLayer.addChild(this.net, this.robotView.container, this.playerView.container, this.shuttleView.container);
     this.robotView.showReach = false;
     this.robotView.showPower = false;
     const robot = this.world.players[1];
@@ -315,6 +316,11 @@ export class HitDrill implements Mode {
     if (this.landingMark) {
       groundCircle(g, this.landingMark.x, this.landingMark.y, 0.18, 12).stroke({ color: this.landingMark.color, width: 1, pixelLine: true });
     }
+  }
+
+  onViewportChange(): void {
+    this.net.clear();
+    drawNet(this.net);
   }
 
   cameraPoints() {

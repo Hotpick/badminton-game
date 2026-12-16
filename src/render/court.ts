@@ -61,8 +61,7 @@ export function createCourt(): Container {
  * Сітка: напівпрозоре полотно від 0.76 м до верхнього троса (провисає в центрі), клітинка ниток,
  * біла стрічка зверху, стійки з основами. zIndex = 0 (площина y = 0).
  */
-export function createNet(): Graphics {
-  const g = new Graphics();
+export function drawNet(g: Graphics): Graphics {
   const steps = 32;
   const top: number[] = [];
   const bottom: number[] = [];
@@ -128,4 +127,8 @@ export function createNet(): Graphics {
   }
   g.zIndex = 0;
   return g;
+}
+
+export function createNet(): Graphics {
+  return drawNet(new Graphics());
 }

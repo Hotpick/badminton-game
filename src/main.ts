@@ -7,9 +7,9 @@ import { MatchMode } from './modes/match';
 import { Menu, MenuChoice, connectedPads } from './ui/menu';
 import { PauseScreen } from './ui/pauseScreen';
 import { createCourt } from './render/court';
-import { COLORS, VIEW_H, VIEW_W, toGround } from './render/view';
+import { CAMERA, COLORS, VIEW_H, VIEW_W, setViewport, toGround } from './render/view';
 import { FixedLoop } from './sim/loop';
-import { IS_TOUCH, portraitQuery, syncUiClasses, touchControlsOn } from './ui/device';
+import { IS_TOUCH, isMobileLayout, landscapeQuery, syncUiClasses, touchControlsOn } from './ui/device';
 import { touchPad } from './input/touch';
 
 TextureSource.defaultOptions.scaleMode = 'nearest';
@@ -17,22 +17,54 @@ TextureSource.defaultOptions.scaleMode = 'nearest';
 const stage = document.getElementById('stage')!;
 const panel = document.getElementById('panel')!;
 
+function desiredViewport(): { w: number; h: number; cy: number } {
+  if (!isMobileLayout()) return { w: 400, h: 240, cy: 90 };
+  const w = IS_TOUCH ? Math.min(stage.clientWidth, stage.clientHeight) : stage.clientWidth;
+  const h = IS_TOUCH ? Math.max(stage.clientWidth, stage.clientHeight) : stage.clientHeight;
+  const ratio = w > 0 ? Math.min(2.2, Math.max(1.33, h / w)) : 1.8;
+  const viewH = Math.round(240 * ratio);
+  return { w: 240, h: viewH, cy: Math.round(viewH * 0.36) };
+}
+
+const initVp = desiredViewport();
+setViewport(initVp.w, initVp.h, initVp.cy);
+
 const app = new Application();
 await app.init({ width: VIEW_W, height: VIEW_H, background: COLORS.sky, antialias: false, resolution: 2 });
 stage.appendChild(app.canvas);
 
+// Увесь світ в одному контейнері — камера-риг масштабує його під час високих ударів.
+const world = new Container();
+app.stage.addChild(world);
+const courtLayer = new Container();
+world.addChild(courtLayer);
+courtLayer.addChild(createCourt());
+const rig = new CameraRig(world);
+
+// ---------- Режими й меню ----------
+let mode: Mode | undefined;
+const loop = new FixedLoop(() => mode!.step());
+
 /**
- * Масштаб pixel art під доступний простір. На комп'ютері — цілий (рівні пікселі);
- * на телефоні цілий дав би ×1, тож дробовий на всю висоту, а рендер — у рідній щільності екрана,
- * щоб нерівність пікселів була ледь помітною.
+ * Масштаб pixel art під доступний простір. На широкому екрані — цілий (рівні пікселі);
+ * у мобільному інтерфейсі цілий дав би замалий кадр, тож дробовий на всю площу,
+ * а рендер — у щільності екрана, щоб нерівність пікселів була ледь помітною.
  */
 function fit(): void {
-  const raw = Math.min(stage.clientWidth / VIEW_W, stage.clientHeight / VIEW_H);
-  const scale = IS_TOUCH ? Math.max(0.5, raw) : Math.max(1, Math.floor(raw));
-  if (IS_TOUCH) {
-    const res = Math.min(4, Math.max(2, Math.ceil(scale * devicePixelRatio)));
-    if (app.renderer.resolution !== res) app.renderer.resize(VIEW_W, VIEW_H, res);
+  const mobile = isMobileLayout();
+  document.documentElement.classList.toggle('mobile', mobile);
+  const next = desiredViewport();
+  const changed = next.w !== VIEW_W || next.h !== VIEW_H || next.cy !== CAMERA.cy;
+  if (changed) {
+    setViewport(next.w, next.h, next.cy);
+    for (const c of courtLayer.removeChildren()) c.destroy({ children: true });
+    courtLayer.addChild(createCourt());
+    mode?.onViewportChange?.();
   }
+  const raw = Math.min(stage.clientWidth / VIEW_W, stage.clientHeight / VIEW_H);
+  const scale = mobile ? Math.max(0.5, raw) : Math.max(1, Math.floor(raw));
+  const res = mobile ? Math.min(4, Math.max(2, Math.ceil(scale * devicePixelRatio))) : 2;
+  if (changed || app.renderer.resolution !== res) app.renderer.resize(VIEW_W, VIEW_H, res);
   app.canvas.style.width = `${Math.round(VIEW_W * scale)}px`;
   app.canvas.style.height = `${Math.round(VIEW_H * scale)}px`;
 }
@@ -40,16 +72,6 @@ window.addEventListener('resize', fit);
 // iOS віддає нові розміри не одразу після повороту.
 window.addEventListener('orientationchange', () => setTimeout(fit, 250));
 fit();
-
-// Увесь світ в одному контейнері — камера-риг масштабує його під час високих ударів.
-const world = new Container();
-app.stage.addChild(world);
-world.addChild(createCourt());
-const rig = new CameraRig(world);
-
-// ---------- Режими й меню ----------
-let mode: Mode;
-const loop = new FixedLoop(() => mode.step());
 
 function setMode(next: Mode): void {
   if (mode) {
@@ -112,9 +134,9 @@ const pause = new PauseScreen({
     if (!menu.open) setPaused(!loop.paused);
   },
   openMenu: toggleMenu,
-  actions: () => mode.touchActions?.() ?? [],
+  actions: () => mode?.touchActions?.() ?? [],
   padLost: (i) => {
-    if (!menu.open && mode.usesPad?.(i)) setPaused(true, `Геймпад ${i + 1} відключився — підключи його й натисни Start`);
+    if (!menu.open && mode?.usesPad?.(i)) setPaused(true, `Геймпад ${i + 1} відключився — підключи його й натисни Start`);
   },
 });
 
@@ -128,10 +150,10 @@ stage.appendChild(pauseBtn);
 
 const rotate = document.createElement('div');
 rotate.id = 'rotate';
-rotate.innerHTML = '<div><div class="phone"></div><p>Поверни телефон горизонтально</p></div>';
+rotate.innerHTML = '<div><div class="phone"></div><p>Поверни телефон вертикально</p></div>';
 document.body.appendChild(rotate);
-// Поворот у вертикаль посеред розіграшу — пауза, щоб не програти очко наосліп.
-portraitQuery.addEventListener('change', (e) => {
+// Поворот у горизонталь посеред розіграшу — пауза, щоб не програти очко наосліп.
+landscapeQuery.addEventListener('change', (e) => {
   if (IS_TOUCH && e.matches && !menu.open && !loop.paused) setPaused(true);
 });
 
@@ -148,10 +170,10 @@ app.ticker.add((t) => {
   const dt = t.deltaMS / 1000;
   pause.poll();
   syncUiClasses({ menu: menu.open, paused: loop.paused });
-  syncTouchPad(!!mode.usesTouch?.() && touchControlsOn(menu.settings) && !loop.paused && !menu.open && !portraitQuery.matches);
+  syncTouchPad(!!mode?.usesTouch?.() && touchControlsOn(menu.settings) && !loop.paused && !menu.open && !landscapeQuery.matches);
   const frozen = loop.paused || menu.open;
-  mode.render(menu.open ? 0 : loop.advance(dt));
-  rig.update(mode.cameraPoints?.() ?? [], frozen ? 0 : dt * loop.timeScale);
+  mode?.render(menu.open ? 0 : loop.advance(dt));
+  rig.update(mode?.cameraPoints?.() ?? [], frozen ? 0 : dt * loop.timeScale);
 });
 
 // ---------- Миша ----------
@@ -163,10 +185,10 @@ function groundAt(e: PointerEvent) {
 app.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 app.canvas.addEventListener('pointerdown', (e) => {
   app.canvas.setPointerCapture(e.pointerId);
-  mode.onPointer?.('down', groundAt(e), e);
+  mode?.onPointer?.('down', groundAt(e), e);
 });
-app.canvas.addEventListener('pointermove', (e) => mode.onPointer?.('move', groundAt(e), e));
-app.canvas.addEventListener('pointerup', (e) => mode.onPointer?.('up', groundAt(e), e));
+app.canvas.addEventListener('pointermove', (e) => mode?.onPointer?.('move', groundAt(e), e));
+app.canvas.addEventListener('pointerup', (e) => mode?.onPointer?.('up', groundAt(e), e));
 
 // ---------- Клавіатура: глобальні, потім режим ----------
 window.addEventListener('keydown', (e) => {
@@ -190,11 +212,12 @@ window.addEventListener('keydown', (e) => {
       if (loop.paused) loop.stepOnce();
       return;
   }
-  if (mode.onKey?.(e)) renderPanel();
+  if (mode?.onKey?.(e)) renderPanel();
 });
 
 // ---------- Панель ----------
 function renderPanel(): void {
+  if (!mode) return;
   panel.innerHTML = `
     <h1>${mode.title}</h1>
     <p class="sub"><kbd>M</kbd> меню · <kbd>T</kbd> сповільнення${loop.timeScale < 1 ? ' <span class="warn">увімк.</span>' : ''} · <kbd>P</kbd>/<kbd>Esc</kbd>/Start пауза${loop.paused ? ' <span class="warn">увімк.</span>' : ''}</p>
@@ -222,4 +245,4 @@ if (IS_TOUCH) {
 }
 
 // Лише для розробки: доступ до поточного режиму з консолі браузера.
-if (import.meta.env.DEV) (window as unknown as { __mode: () => Mode }).__mode = () => mode;
+if (import.meta.env.DEV) (window as unknown as { __mode: () => Mode | undefined }).__mode = () => mode;

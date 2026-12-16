@@ -27,6 +27,8 @@ export interface Mode {
   touchActions?(): TouchAction[];
   /** Точки, які камера має тримати в кадрі (волан у польоті тощо). */
   cameraPoints?(): Vec3[];
+  /** Перебудувати статичну графіку (сітку) при зміні кадру між десктопом і мобільним видом. */
+  onViewportChange?(): void;
 }
 
 export interface TouchAction {

@@ -7,7 +7,7 @@ import { touchControlsOn } from '../ui/device';
 import { Controller, FlippedController } from '../input/types';
 import type { Settings } from '../ui/settings';
 import { lookAhead } from '../render/cameraRig';
-import { createNet } from '../render/court';
+import { createNet, drawNet } from '../render/court';
 import { P1_PALETTE, P2_PALETTE, PlayerView } from '../render/playerView';
 import { ShuttleView } from '../render/shuttleView';
 import { previewInterception } from '../render/interception';
@@ -77,6 +77,7 @@ export class MatchMode implements Mode {
   private readonly ground = new Container();
   private readonly worldLayer = new Container();
   private readonly overlay = new Graphics();
+  private readonly net = createNet();
   private readonly views: [PlayerView, PlayerView] = [new PlayerView(P1_PALETTE), new PlayerView(P2_PALETTE)];
   private readonly shuttleView = new ShuttleView();
   private readonly scoreboard: Scoreboard;
@@ -120,7 +121,7 @@ export class MatchMode implements Mode {
     this.worldLayer.sortableChildren = true;
     this.layer.addChild(this.ground, this.worldLayer);
     this.ground.addChild(this.overlay, this.views[1].ground, this.views[0].ground, this.shuttleView.shadow);
-    this.worldLayer.addChild(createNet(), this.views[1].container, this.views[0].container, this.shuttleView.container);
+    this.worldLayer.addChild(this.net, this.views[1].container, this.views[0].container, this.shuttleView.container);
     this.views[0].showReach = false;
     this.views[1].showReach = false;
 
@@ -278,6 +279,11 @@ export class MatchMode implements Mode {
       groundQuad(g, b.xMin, b.yMin, b.xMax, b.yMax).fill({ color: 0xffd65a, alpha: 0.08 });
     }
     if (this.landing) groundCircle(g, this.landing.x, this.landing.y, 0.2, 12).stroke({ color: this.landing.color, width: 1, pixelLine: true });
+  }
+
+  onViewportChange(): void {
+    this.net.clear();
+    drawNet(this.net);
   }
 
   cameraPoints() {

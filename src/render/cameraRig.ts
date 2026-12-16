@@ -10,8 +10,12 @@ import { VIEW_H, VIEW_W, toScreen } from './view';
  */
 export const RIG = {
   /** Точка, що не рухається при зумі (низ кадру, по центру). */
-  anchorX: VIEW_W / 2,
-  anchorY: VIEW_H - 4,
+  get anchorX(): number {
+    return VIEW_W / 2;
+  },
+  get anchorY(): number {
+    return VIEW_H - 4;
+  },
   /** Скільки пікселів лишати над воланом. */
   topMargin: 10,
   /** Найдальший відʼїзд (частка від звичайного масштабу). */
@@ -21,7 +25,7 @@ export const RIG = {
   /** Швидкість реакції: відʼїзд швидкий, повернення повільніше (1/с). */
   outRate: 6,
   inRate: 2.2,
-} as const;
+};
 
 /** Який зум потрібен, щоб усі точки вмістилися з запасом зверху. */
 export function requiredZoom(points: Vec3[]): number {

@@ -33,7 +33,7 @@ dl.stats dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; 
 .keys li { padding: 1px 0; }
 #stage { position: relative; }
 #toast {
-  position: absolute; top: 14%; left: 0; right: 0; text-align: center; pointer-events: none;
+  position: absolute; top: 14%; left: 0; right: 0; padding: 0 12px; text-align: center; pointer-events: none;
   font-weight: 700; letter-spacing: .06em; text-transform: uppercase; opacity: 0;
   text-shadow: 0 2px 0 #000, 0 0 12px rgba(0,0,0,.6);
 }
@@ -77,51 +77,53 @@ dl.stats dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; 
 #pause p { margin: 4px 0; }
 #pause .foot { color: var(--muted); font-size: 11px; margin-top: 10px; }
 
-/* ---------- Телефон (клас .touch на <html>, див. ui/device.ts) ---------- */
+/* ---------- Мобільний інтерфейс (клас .mobile на <html>, а також .touch для сенсора; див. ui/device.ts) ---------- */
 .touch-actions, #pause-btn, #rotate { display: none; }
 .touch, .touch body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-.touch #app { height: 100dvh; }
-.touch #panel { display: none; }
+.mobile #app { height: 100dvh; }
+.mobile #stage { background: #0e1118; }
+.mobile #panel { display: none; }
 .touch #stage canvas { cursor: default; }
 .touch .foot, .touch #panel > .sub, .touch #panel .keys { display: none; }
+.mobile #scoreboard { top: 8px; left: 8px; padding: 5px 7px; font-size: 12px; min-width: 150px; max-width: calc(100% - 66px); }
 
-/* Пауза: кнопки замість клавіш, ліворуч; праворуч — панель режиму (статистика, удари лабораторії). */
-.touch .touch-actions { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+/* Пауза: кнопки замість клавіш — згори; знизу — панель режиму (статистика, удари лабораторії). */
+.mobile .touch-actions { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
 .touch-actions button {
-  all: unset; padding: 10px 14px; border-radius: 6px; background: #22303b; color: var(--ink); text-align: center;
+  all: unset; cursor: pointer; padding: 10px 14px; border-radius: 6px; background: #22303b; color: var(--ink); text-align: center;
   font-size: 14px; -webkit-tap-highlight-color: transparent;
 }
 .touch-actions button:active { background: #2f4252; }
 .touch-actions button.primary { background: var(--accent); color: #10171d; font-weight: 700; }
-.touch.paused #pause { right: min(340px, 46vw); }
-.touch #pause .card { max-height: calc(100% - 16px); overflow-y: auto; min-width: 220px; }
-.touch.paused #panel {
-  display: block; position: fixed; top: 0; right: 0; bottom: 0; width: min(340px, 46vw); z-index: 5;
-  -webkit-overflow-scrolling: touch;
+.mobile.paused #pause { padding: 12px 12px 46dvh; }
+.mobile #pause .card { width: min(320px, 92%); max-height: 100%; overflow-y: auto; }
+.mobile.paused #panel {
+  display: block; position: fixed; left: 0; right: 0; bottom: 0; top: auto; width: auto; max-height: 45dvh; z-index: 5;
+  border-left: none; border-top: 1px solid #22303b; -webkit-overflow-scrolling: touch;
 }
 
 /* Кнопка паузи в куті корту. */
-.touch #pause-btn {
-  all: unset; display: grid; place-items: center; position: absolute; top: 8px; right: 8px; width: 40px; height: 40px;
+.mobile #pause-btn {
+  all: unset; cursor: pointer; display: grid; place-items: center; position: absolute; top: 8px; right: 8px; width: 40px; height: 40px;
   border-radius: 50%; background: rgba(10, 16, 21, .6); border: 1px solid #2a3a46; color: var(--ink); font-size: 13px;
   letter-spacing: -2px; -webkit-tap-highlight-color: transparent;
 }
-.touch #pause-btn:active { background: rgba(42, 58, 70, .9); }
-.touch.menu-open #pause-btn, .touch.paused #pause-btn { display: none; }
+.mobile #pause-btn:active { background: rgba(42, 58, 70, .9); }
+.mobile.menu-open #pause-btn, .mobile.paused #pause-btn { display: none; }
 
-/* Меню: на всю висоту, два стовпці, великі рядки під палець. */
-.touch #menu { background: rgba(8, 12, 16, .86); }
-.touch #menu .card { width: min(760px, 96%); max-height: calc(100% - 12px); overflow-y: auto; padding: 12px 14px; }
-.touch #menu h1 { font-size: 16px; margin-bottom: 8px; }
-.touch #menu ul { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
-.touch #menu li { padding: 9px 10px; background: #1f2b35; -webkit-tap-highlight-color: transparent; }
+/* Меню: вертикальний список, великі рядки. */
+.mobile #menu { background: rgba(8, 12, 16, .86); }
+.mobile #menu .card { width: min(440px, 94%); max-height: calc(100% - 24px); overflow-y: auto; padding: 14px 16px; }
+.mobile #menu h1 { font-size: 17px; margin-bottom: 10px; }
+.mobile #menu ul { display: grid; grid-template-columns: 1fr; gap: 6px; }
+.mobile #menu li { padding: 10px 12px; background: #1f2b35; -webkit-tap-highlight-color: transparent; }
 .touch #menu li.sel { background: #1f2b35; }
 .touch #menu li.sel div { color: var(--ink); }
-.touch #menu li:active { background: #2a3a46; }
-.touch #menu li small { font-size: 10px; }
+.mobile #menu li:active { background: #2a3a46; }
+.mobile #menu li small { font-size: 11px; }
 
-/* Вертикальний телефон: просимо повернути. */
-@media (orientation: portrait) {
+/* Горизонтальний телефон: просимо повернути вертикально. */
+@media (orientation: landscape) {
   .touch #rotate {
     display: grid; place-items: center; position: fixed; inset: 0; z-index: 20; background: var(--bg);
     text-align: center; color: var(--ink); font-size: 15px;
@@ -132,8 +134,8 @@ dl.stats dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; 
   animation: rotate-hint 2.4s ease-in-out infinite;
 }
 @keyframes rotate-hint {
-  0%, 25% { transform: rotate(0); }
-  55%, 100% { transform: rotate(-90deg); }
+  0%, 25% { transform: rotate(-90deg); }
+  55%, 100% { transform: rotate(0); }
 }
 
 /* ---------- Кнопки на екрані (input/touch.ts) ---------- */
@@ -143,7 +145,7 @@ dl.stats dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; 
 
 #touch-pad .stick-zone { position: absolute; left: 0; top: 56px; bottom: 0; width: 46%; }
 #touch-pad .stick-base {
-  position: absolute; left: 86px; top: calc(100% - 86px); width: 104px; height: 104px; margin: -52px 0 0 -52px;
+  position: absolute; left: 74px; top: calc(100% - 86px); width: 104px; height: 104px; margin: -52px 0 0 -52px;
   border-radius: 50%; border: 2px solid rgba(230, 236, 232, .22); background: rgba(10, 16, 21, .25); opacity: .55;
   display: grid; place-items: center; transition: opacity .15s;
 }
@@ -160,17 +162,17 @@ dl.stats dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; 
 #touch-pad button > span { position: relative; z-index: 1; }
 #touch-pad button.down { background: color-mix(in srgb, var(--c) 45%, rgba(10, 16, 21, .5)); transform: scale(.94); }
 
-.shot-pad { position: absolute; right: 14px; bottom: 12px; width: 186px; height: 186px; pointer-events: none; }
-#touch-pad .shot { width: 64px; height: 64px; }
-#touch-pad .shot.top { left: 61px; top: 0; }
-#touch-pad .shot.left { left: 0; top: 61px; }
-#touch-pad .shot.right { right: 0; top: 61px; }
-#touch-pad .shot.bottom { left: 61px; bottom: 0; }
+.shot-pad { position: absolute; right: 10px; bottom: 14px; width: 172px; height: 172px; pointer-events: none; }
+#touch-pad .shot { width: 58px; height: 58px; }
+#touch-pad .shot.top { left: 57px; top: 0; }
+#touch-pad .shot.left { left: 0; top: 57px; }
+#touch-pad .shot.right { right: 0; top: 57px; }
+#touch-pad .shot.bottom { left: 57px; bottom: 0; }
 #touch-pad .high { --c: #6fb6ff; }
 #touch-pad .soft { --c: #7cf29a; }
 #touch-pad .power { --c: #ff6b5a; }
 #touch-pad .flat { --c: #ffd65a; }
-#touch-pad .explosive { --c: #c9b8ff; width: 56px; height: 56px; right: 214px; bottom: 16px; font-size: 9px; }
+#touch-pad .explosive { --c: #c9b8ff; width: 54px; height: 54px; right: 12px; bottom: 196px; font-size: 9px; }
 
 /* Кільце сили: заповнюється, поки кнопку тримають (повне — за 0.5 с, як у симуляції). */
 #touch-pad .shot::before {

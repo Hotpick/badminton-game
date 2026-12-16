@@ -4,7 +4,7 @@ import { SHOT_PRESETS, ShotPreset } from '../sim/shotPresets';
 import { ShuttleState, createShuttle, launchShuttle, stepShuttle } from '../sim/shuttle';
 import { FlightPrediction, LaunchSolution, predictFlight, solveShot } from '../sim/trajectory';
 import { Vec3, lerp, v3 } from '../sim/vec3';
-import { createNet } from '../render/court';
+import { createNet, drawNet } from '../render/court';
 import { ShuttleView } from '../render/shuttleView';
 import { COLORS, groundCircle, toScreen } from '../render/view';
 import { lookAhead } from '../render/cameraRig';
@@ -543,6 +543,11 @@ export class ShotLab implements Mode {
         this.launch();
       }),
     );
+  }
+
+  onViewportChange(): void {
+    this.net.clear();
+    drawNet(this.net);
   }
 
   cameraPoints() {

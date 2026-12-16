@@ -24,14 +24,24 @@ export function touchControlsOn(s: { touchControls: boolean }): boolean {
   return IS_TOUCH && s.touchControls && connectedPads().length === 0;
 }
 
-/** Вертикальне положення телефона: гра тільки горизонтально. */
-export const portraitQuery = matchMedia('(orientation: portrait)');
+/** Горизонтальне положення телефона: на мобільному гра тільки вертикально. */
+export const landscapeQuery = matchMedia('(orientation: landscape)');
+
+/** Вузьке вікно браузера: вмикаємо мобільний інтерфейс (без екранних кнопок, якщо це не сенсор). */
+export const narrowQuery = matchMedia('(max-width: 760px)');
+
+/** Чи активний мобільний (вертикальний) інтерфейс. */
+export function isMobileLayout(): boolean {
+  return IS_TOUCH || narrowQuery.matches;
+}
 
 /** Стан, від якого залежить, що показувати поверх корту (CSS-класи на <html>). */
 export function syncUiClasses(state: { menu: boolean; paused: boolean }): void {
   const c = document.documentElement.classList;
+  c.toggle('mobile', isMobileLayout());
   c.toggle('menu-open', state.menu);
   c.toggle('paused', state.paused && !state.menu);
 }
 
 if (IS_TOUCH) document.documentElement.classList.add('touch');
+if (isMobileLayout()) document.documentElement.classList.add('mobile');

@@ -9,8 +9,8 @@ import type { Graphics } from 'pixi.js';
  * Екранна вісь x збігається зі світовою x (див. docs/DESIGN.md → «Камера»).
  */
 
-export const VIEW_W = 400;
-export const VIEW_H = 240;
+export let VIEW_W = 400;
+export let VIEW_H = 240;
 
 export const CAMERA = {
   /** Положення камери: за задньою лінією P1 (6.7 м від сітки). */
@@ -23,7 +23,15 @@ export const CAMERA = {
   /** Де на екрані центр кадру. */
   cx: VIEW_W / 2,
   cy: 90,
-} as const;
+};
+
+/** Налаштовує внутрішню роздільність і центр кадру (наприклад, вертикальний режим на телефоні). */
+export function setViewport(width: number, height: number, cy: number): void {
+  VIEW_W = width;
+  VIEW_H = height;
+  CAMERA.cx = width / 2;
+  CAMERA.cy = cy;
+}
 
 const pitch = Math.atan2(CAMERA.z, CAMERA.y - CAMERA.lookY);
 const cosP = Math.cos(pitch);
