@@ -12,6 +12,7 @@ import { SHOT_PRESETS } from '../sim/shotPresets';
 import { ShuttleState, createShuttle, launchShuttle, stepShuttle } from '../sim/shuttle';
 import { solveShot } from '../sim/trajectory';
 import { lerp, v3 } from '../sim/vec3';
+import { lookAhead } from '../render/cameraRig';
 import { Mode, fmt } from './mode';
 
 /** Які удари подає «робот» з половини суперника. */
@@ -299,5 +300,10 @@ export class FootworkDrill implements Mode {
         <li><kbd>V</kbd> показати/сховати зону досяжності</li>
       </ul>
       <p class="sub">Жовта смужка над роботом — замах. Жовта риска під гравцем — «завантажений» перший крок після split-step.</p>`;
+  }
+
+  cameraPoints() {
+    const s = this.shuttle;
+    return s.phase === 'flight' ? [s.pos, lookAhead(s.pos, s.vel)] : [];
   }
 }

@@ -7,6 +7,7 @@ import { Vec3, lerp, v3 } from '../sim/vec3';
 import { createNet } from '../render/court';
 import { ShuttleView } from '../render/shuttleView';
 import { COLORS, groundCircle, toScreen } from '../render/view';
+import { lookAhead } from '../render/cameraRig';
 import { Mode, fmt } from './mode';
 
 type Outcome = 'in' | 'out' | 'net';
@@ -288,5 +289,10 @@ export class ShotLab implements Mode {
         this.launch();
       }),
     );
+  }
+
+  cameraPoints() {
+    const s = this.shuttle;
+    return s.phase === 'flight' ? [s.pos, lookAhead(s.pos, s.vel)] : [];
   }
 }
