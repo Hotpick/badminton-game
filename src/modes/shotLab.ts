@@ -6,7 +6,7 @@ import { FlightPrediction, LaunchSolution, predictFlight, solveShot } from '../s
 import { Vec3, lerp, v3 } from '../sim/vec3';
 import { createNet } from '../render/court';
 import { ShuttleView } from '../render/shuttleView';
-import { COLORS, toScreen } from '../render/view';
+import { COLORS, groundCircle, toScreen } from '../render/view';
 import { Mode, fmt } from './mode';
 
 type Outcome = 'in' | 'out' | 'net';
@@ -62,15 +62,15 @@ export class ShotLab implements Mode {
 
   private trail: Vec3[] = [];
   private readonly overlay = new Graphics();
-  private readonly underNet = new Container();
-  private readonly overNet = new Container();
+  private readonly world = new Container();
   private readonly net = createNet();
   private readonly shuttleView = new ShuttleView();
   private onChange: () => void = () => {};
 
   constructor() {
-    this.layer.addChild(this.overlay, this.underNet, this.net, this.overNet);
-    this.overNet.addChild(this.shuttleView.container);
+    this.world.sortableChildren = true;
+    this.world.addChild(this.net, this.shuttleView.container);
+    this.layer.addChild(this.shuttleView.shadow, this.world, this.overlay);
     this.selectPreset(SHOT_PRESETS[0]);
   }
 
@@ -153,11 +153,6 @@ export class ShotLab implements Mode {
     const s = this.shuttle;
     const pos = s.phase === 'flight' ? lerp(s.prevPos, s.pos, alpha) : s.pos;
 
-    // Волан за сіткою (половина P2) малюється під сіткою, на своїй половині — над нею.
-    const container = this.shuttleView.container;
-    const wantUnder = pos.y < 0;
-    if (wantUnder && container.parent !== this.underNet) this.underNet.addChild(container);
-    if (!wantUnder && container.parent !== this.overNet) this.overNet.addChild(container);
     this.shuttleView.update(pos, s.vel, s.phase !== 'idle');
 
     this.drawOverlay();
@@ -192,7 +187,7 @@ export class ShotLab implements Mode {
     // Точка удару (гравець P1): коло на підлозі + «стійка» до висоти контакту.
     const f0 = toScreen(this.from.x, this.from.y, 0);
     const fz = toScreen(this.from.x, this.from.y, this.from.z);
-    g.circle(Math.round(f0.x), Math.round(f0.y), 4).stroke({ color: COLORS.launcher, width: 1, pixelLine: true });
+    groundCircle(g, this.from.x, this.from.y, 0.3, 14).stroke({ color: COLORS.launcher, width: 1, pixelLine: true });
     g.rect(Math.round(f0.x), Math.round(fz.y), 1, Math.round(f0.y - fz.y)).fill({ color: COLORS.launcher, alpha: 0.6 });
     g.rect(Math.round(fz.x) - 1, Math.round(fz.y) - 1, 3, 3).fill(COLORS.launcher);
 
@@ -209,8 +204,7 @@ export class ShotLab implements Mode {
     const land = this.shuttle.landing;
     if (land && this.liveOutcome) {
       const color = this.liveOutcome === 'in' ? COLORS.in : this.liveOutcome === 'net' ? COLORS.netHit : COLORS.out;
-      const ls = toScreen(land.x, land.y, 0);
-      g.circle(Math.round(ls.x), Math.round(ls.y), 3).stroke({ color, width: 1, pixelLine: true });
+      groundCircle(g, land.x, land.y, 0.18, 12).stroke({ color, width: 1, pixelLine: true });
     }
   }
 

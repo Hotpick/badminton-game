@@ -1,40 +1,38 @@
 import { Container, Graphics } from 'pixi.js';
 import { COURT, NET, netHeightAt } from '../sim/constants';
-import { COLORS, PPM, VIEW_H, VIEW_W, toScreen } from './view';
+import { COLORS, VIEW_H, VIEW_W, groundQuad, toScreen } from './view';
 
-/** Статичний корт: підлога, лінії. Сітка — окремо, бо малюється поверх волана на своїй половині. */
+/** Статичний корт у перспективі: фон, підлога, лінії. Сітка — окремо (вона в сортуванні глибини). */
 export function createCourt(): Container {
   const c = new Container();
   const g = new Graphics();
 
-  g.rect(0, 0, VIEW_W, VIEW_H).fill(COLORS.surround);
+  g.rect(0, 0, VIEW_W, VIEW_H).fill(COLORS.sky);
+  // Підлога залу навколо корту.
+  groundQuad(g, -12, -16, 12, 12).fill(COLORS.surround);
 
   const hw = COURT.doublesHalfWidth;
   const hl = COURT.halfLength;
-  const tl = toScreen(-hw, -hl);
-  const br = toScreen(hw, hl);
-  const pad = 0.5 * PPM;
-  g.rect(tl.x - pad, tl.y - pad, br.x - tl.x + pad * 2, br.y - tl.y + pad * 2).fill(COLORS.floor);
+  const pad = 0.6;
+  groundQuad(g, -hw - pad, -hl - pad, hw + pad, hl + pad).fill(COLORS.floor);
 
-  // Легка «пікселна» смуга покриття.
-  for (let y = Math.floor(tl.y - pad); y < br.y + pad; y += 4) {
-    g.rect(tl.x - pad, y, br.x - tl.x + pad * 2, 1).fill(COLORS.floorDark);
+  // Смуги покриття поперек корту — дають відчуття глибини.
+  for (let y = -hl - pad; y < hl + pad; y += 0.6) {
+    groundQuad(g, -hw - pad, y, hw + pad, Math.min(y + 0.3, hl + pad)).fill(COLORS.floorDark);
   }
 
   const line = (x0: number, y0: number, x1: number, y1: number) => {
     const a = toScreen(x0, y0);
     const b = toScreen(x1, y1);
-    const x = Math.round(Math.min(a.x, b.x));
-    const y = Math.round(Math.min(a.y, b.y));
-    const w = Math.max(1, Math.round(Math.abs(b.x - a.x)));
-    const h = Math.max(1, Math.round(Math.abs(b.y - a.y)));
-    g.rect(x, y, w, h).fill(COLORS.line);
+    g.moveTo(Math.round(a.x) + 0.5, Math.round(a.y) + 0.5)
+      .lineTo(Math.round(b.x) + 0.5, Math.round(b.y) + 0.5)
+      .stroke({ color: COLORS.line, width: 1, pixelLine: true });
   };
 
   const sw = COURT.singlesHalfWidth;
   // Зовнішня рамка (парні бокові + задні).
   line(-hw, -hl, hw, -hl);
-  line(-hw, hl, hw + 1 / PPM, hl);
+  line(-hw, hl, hw, hl);
   line(-hw, -hl, -hw, hl);
   line(hw, -hl, hw, hl);
   // Одиночні бокові.
@@ -56,24 +54,31 @@ export function createCourt(): Container {
   return c;
 }
 
-/** Сітка: смуга від підлоги до верхнього троса, зміщена вгору на висоту (псевдо-3D). */
+/** Сітка: напівпрозоре полотно від 0.76 м до верхнього троса, стійки. zIndex = 0 (площина y = 0). */
 export function createNet(): Graphics {
   const g = new Graphics();
   const steps = 24;
-  for (let i = 0; i < steps; i++) {
-    const x0 = -NET.postX + (2 * NET.postX * i) / steps;
-    const x1 = -NET.postX + (2 * NET.postX * (i + 1)) / steps;
-    const top = toScreen(x0, 0, netHeightAt(x0));
-    const bottom = toScreen(x0, 0, 0.76);
-    const right = toScreen(x1, 0, 0);
-    const w = Math.ceil(right.x - top.x);
-    g.rect(Math.round(top.x), Math.round(top.y), w, Math.round(bottom.y - top.y)).fill({ color: COLORS.netMesh, alpha: 0.55 });
-    g.rect(Math.round(top.x), Math.round(top.y), w, 1).fill(COLORS.netTop);
+  const top: number[] = [];
+  const bottom: number[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const x = -NET.postX + (2 * NET.postX * i) / steps;
+    const t = toScreen(x, 0, netHeightAt(x));
+    const b = toScreen(x, 0, 0.76);
+    top.push(t.x, t.y);
+    bottom.unshift(b.x, b.y);
+    // Вертикальні нитки сітки.
+    if (i % 2 === 0) g.moveTo(Math.round(t.x) + 0.5, Math.round(t.y)).lineTo(Math.round(b.x) + 0.5, Math.round(b.y)).stroke({ color: COLORS.netMesh, alpha: 0.5, width: 1, pixelLine: true });
+  }
+  g.poly([...top, ...bottom], true).fill({ color: COLORS.netMesh, alpha: 0.38 });
+  // Верхня біла стрічка.
+  for (let i = 0; i < top.length - 2; i += 2) {
+    g.moveTo(Math.round(top[i]), Math.round(top[i + 1]) + 0.5).lineTo(Math.round(top[i + 2]), Math.round(top[i + 3]) + 0.5).stroke({ color: COLORS.netTop, width: 1, pixelLine: true });
   }
   for (const side of [-1, 1]) {
-    const top = toScreen(side * NET.postX, 0, NET.heightPosts);
-    const foot = toScreen(side * NET.postX, 0, 0);
-    g.rect(Math.round(top.x) - 1, Math.round(top.y), 2, Math.round(foot.y - top.y) + 1).fill(COLORS.post);
+    const t = toScreen(side * NET.postX, 0, NET.heightPosts);
+    const f = toScreen(side * NET.postX, 0, 0);
+    g.rect(Math.round(t.x) - 1, Math.round(t.y), 2, Math.round(f.y - t.y) + 1).fill(COLORS.post);
   }
+  g.zIndex = 0;
   return g;
 }

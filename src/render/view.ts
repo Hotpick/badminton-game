@@ -1,45 +1,99 @@
-import { COURT } from '../sim/constants';
-
-/** Пікселів на метр у внутрішній (pixel-art) роздільності. */
-export const PPM = 20;
+import type { Graphics } from 'pixi.js';
 
 /**
- * Псевдовисота у виді згори: волан на висоті z малюється вище по екрану на z·HEIGHT_LEAN.
- * Невелике значення, щоб високий clear не вилітав за екран.
+ * Перспективна камера за спиною P1 (як у трансляції): стоїть за задньою лінією половини P1,
+ * піднята й нахилена вниз, дивиться через сітку. Внутрішня роздільність низька (pixel art),
+ * ціле масштабування на екрані.
+ *
+ * Світ: x — поперек корту, y — уздовж (+y до камери, половина P1), z — висота.
+ * Екранна вісь x збігається зі світовою x (див. docs/DESIGN.md → «Камера»).
  */
-export const HEIGHT_LEAN = 0.25;
 
-const MARGIN_SIDE_M = 1.6;
-const MARGIN_TOP_M = 2.8;
-const MARGIN_BOTTOM_M = 1.6;
+export const VIEW_W = 400;
+export const VIEW_H = 240;
 
-export const VIEW_W = Math.ceil(((COURT.doublesHalfWidth + MARGIN_SIDE_M) * 2 * PPM) / 8) * 8;
-export const VIEW_H = Math.ceil(((COURT.halfLength * 2 + MARGIN_TOP_M + MARGIN_BOTTOM_M) * PPM) / 8) * 8;
+export const CAMERA = {
+  /** Положення камери: за задньою лінією P1 (6.7 м від сітки). */
+  y: 16,
+  z: 11,
+  /** Куди дивиться центр кадру (на підлозі). */
+  lookY: -0.5,
+  /** Фокусна відстань у пікселях внутрішньої роздільності. */
+  focal: 380,
+  /** Де на екрані центр кадру. */
+  cx: VIEW_W / 2,
+  cy: 90,
+} as const;
 
-const ORIGIN_X = VIEW_W / 2;
-const ORIGIN_Y = (MARGIN_TOP_M + COURT.halfLength) * PPM;
+const pitch = Math.atan2(CAMERA.z, CAMERA.y - CAMERA.lookY);
+const cosP = Math.cos(pitch);
+const sinP = Math.sin(pitch);
+// forward = (0, -cos, -sin), up = (0, -sin, cos), right = (1, 0, 0)
 
 export interface Screen {
   x: number;
   y: number;
 }
 
+/** Глибина точки вздовж осі камери (м). */
+export function depthOf(y: number, z: number): number {
+  return -(y - CAMERA.y) * cosP - (z - CAMERA.z) * sinP;
+}
+
 /** Світ (м) → екран (внутрішні пікселі). */
 export function toScreen(x: number, y: number, z = 0): Screen {
-  return { x: ORIGIN_X + x * PPM, y: ORIGIN_Y + y * PPM - z * PPM * HEIGHT_LEAN };
+  const ry = y - CAMERA.y;
+  const rz = z - CAMERA.z;
+  const depth = Math.max(0.1, -ry * cosP - rz * sinP);
+  const up = -ry * sinP + rz * cosP;
+  return { x: CAMERA.cx + (CAMERA.focal * x) / depth, y: CAMERA.cy - (CAMERA.focal * up) / depth };
 }
 
-/** Екран (внутрішні пікселі) → точка на підлозі (м). */
-export function toGround(sx: number, sy: number): { x: number; y: number } {
-  return { x: (sx - ORIGIN_X) / PPM, y: (sy - ORIGIN_Y) / PPM };
+/** Скільки пікселів займає 1 м на цій глибині. */
+export function pxPerMeter(y: number, z = 0): number {
+  return CAMERA.focal / Math.max(0.1, depthOf(y, z));
 }
+
+/** Екран (внутрішні пікселі) → точка на підлозі (м): промінь з камери до площини z = 0. */
+export function toGround(sx: number, sy: number): { x: number; y: number } {
+  const a = (sx - CAMERA.cx) / CAMERA.focal;
+  const b = -(sy - CAMERA.cy) / CAMERA.focal;
+  // напрямок = forward + a·right + b·up
+  const dx = a;
+  const dy = -cosP - b * sinP;
+  const dz = -sinP + b * cosP;
+  if (dz >= -1e-6) return { x: 0, y: -100 };
+  const t = -CAMERA.z / dz;
+  return { x: dx * t, y: CAMERA.y + dy * t };
+}
+
+/** Коло на підлозі, спроєктоване в перспективу (еліпс), як полігон. */
+export function groundCircle(g: Graphics, x: number, y: number, r: number, segments = 20): Graphics {
+  const pts: number[] = [];
+  for (let i = 0; i < segments; i++) {
+    const a = (i / segments) * Math.PI * 2;
+    const s = toScreen(x + Math.cos(a) * r, y + Math.sin(a) * r, 0);
+    pts.push(Math.round(s.x), Math.round(s.y));
+  }
+  return g.poly(pts, true);
+}
+
+/** Прямокутник на підлозі (x0..x1, y0..y1) як перспективний чотирикутник. */
+export function groundQuad(g: Graphics, x0: number, y0: number, x1: number, y1: number): Graphics {
+  const p = [toScreen(x0, y0), toScreen(x1, y0), toScreen(x1, y1), toScreen(x0, y1)];
+  return g.poly(p.flatMap((s) => [s.x, s.y]), true);
+}
+
+/** Порядок малювання: що ближче до камери (більший y), те пізніше. */
+export const depthZ = (y: number) => y;
 
 export const COLORS = {
-  surround: 0x1b2630,
+  sky: 0x141d25,
+  surround: 0x1f3a33,
   floor: 0x2e7a58,
-  floorDark: 0x286c4e,
+  floorDark: 0x2a7051,
   line: 0xe9efe6,
-  netMesh: 0x10161b,
+  netMesh: 0x0d1317,
   netTop: 0xf4f4f0,
   post: 0x9aa4ab,
   shadow: 0x0b1410,

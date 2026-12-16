@@ -1,6 +1,6 @@
 import { Container, Graphics } from 'pixi.js';
-import { PlayerState, reachVolume } from '../sim/player';
-import { COLORS, PPM, toScreen } from './view';
+import { PLAYER, PlayerState, reachVolume } from '../sim/player';
+import { COLORS, groundCircle, pxPerMeter, toScreen } from './view';
 
 export interface PlayerPalette {
   shirt: number;
@@ -8,24 +8,30 @@ export interface PlayerPalette {
   skin: number;
   hair: number;
   shorts: number;
+  shoes: number;
 }
 
-export const P1_PALETTE: PlayerPalette = { shirt: 0x4aa3ff, shirtDark: 0x2b6fb8, skin: 0xf0c39a, hair: 0x3a2a1e, shorts: 0x1d2a44 };
-export const P2_PALETTE: PlayerPalette = { shirt: 0xff6a5a, shirtDark: 0xb8443a, skin: 0xd9a57c, hair: 0x15110e, shorts: 0x3a1d1d };
+export const P1_PALETTE: PlayerPalette = { shirt: 0x4aa3ff, shirtDark: 0x2b6fb8, skin: 0xf0c39a, hair: 0x3a2a1e, shorts: 0x1d2a44, shoes: 0xf2f2f2 };
+export const P2_PALETTE: PlayerPalette = { shirt: 0xff6a5a, shirtDark: 0xb8443a, skin: 0xd9a57c, hair: 0x15110e, shorts: 0x3a1d1d, shoes: 0xf2f2f2 };
+
+type P3 = { x: number; y: number; z: number };
+
+const add = (a: P3, b: Partial<P3>, k = 1): P3 => ({ x: a.x + (b.x ?? 0) * k, y: a.y + (b.y ?? 0) * k, z: a.z + (b.z ?? 0) * k });
 
 /**
- * Заглушка pixel-art гравця, вид згори (етап 7 замінить на спрайт-лист).
- * Тінь на підлозі, тіло піднімається над нею у стрибку й split-step.
+ * Заглушка pixel-art гравця для виду зі спини (етап 7 замінить на спрайт-лист).
+ * Будується простий 3D-скелет (ноги, таз, плечі, голова, руки, ракетка) і проєктується камерою,
+ * тож перспектива, випад і стрибок виходять природно. P1 видно зі спини, P2 — спереду.
  */
 export class PlayerView {
   readonly container = new Container();
-  private readonly shadow = new Graphics();
+  /** Тінь і зона досяжності лежать на підлозі — додаються в нижній шар режимом. */
+  readonly ground = new Graphics();
   private readonly body = new Graphics();
-  private readonly reach = new Graphics();
   showReach = true;
 
   constructor(private readonly palette: PlayerPalette) {
-    this.container.addChild(this.reach, this.shadow, this.body);
+    this.container.addChild(this.body);
   }
 
   update(p: PlayerState, alpha: number): void {
@@ -33,66 +39,141 @@ export class PlayerView {
     const y = p.prevPos.y + (p.pos.y - p.prevPos.y) * alpha;
     const z = p.prevZ + (p.z - p.prevZ) * alpha;
     const pal = this.palette;
+    this.container.zIndex = y;
 
-    // Глибина для сортування з воланом: за положенням на підлозі.
-    this.container.zIndex = toScreen(x, y).y;
-
-    const g0 = toScreen(x, y, 0);
-    const gx = Math.round(g0.x);
-    const gy = Math.round(g0.y);
-
-    this.reach.clear();
+    // ---------- Підлога: тінь і зона досяжності ----------
+    const gr = this.ground;
+    gr.clear();
     if (this.showReach) {
       const r = reachVolume(p);
-      const c = toScreen(r.cx, r.cy, 0);
-      this.reach.circle(Math.round(c.x), Math.round(c.y), Math.round(r.rh * PPM)).stroke({ color: 0xffffff, alpha: 0.18, width: 1, pixelLine: true });
+      groundCircle(gr, r.cx, r.cy, r.rh, 28).stroke({ color: 0xffffff, alpha: 0.16, width: 1, pixelLine: true });
+    }
+    groundCircle(gr, x, y, z > 0.15 ? 0.22 : 0.3, 14).fill({ color: COLORS.shadow, alpha: 0.4 });
+    if (p.loaded > 0) {
+      const a = toScreen(x - 0.3, y + 0.35);
+      const b = toScreen(x - 0.3 + 0.6 * (p.loaded / PLAYER.loadedTime), y + 0.35);
+      gr.rect(Math.round(a.x), Math.round(a.y), Math.max(1, Math.round(b.x - a.x)), 1).fill(COLORS.predict);
     }
 
-    this.shadow.clear();
-    const sw = z > 0.2 ? 7 : 9;
-    this.shadow.rect(gx - Math.floor(sw / 2), gy - 1, sw, 3).fill({ color: COLORS.shadow, alpha: 0.45 });
+    // ---------- Скелет у світових координатах ----------
+    const side = p.side;
+    const fwd = { x: 0, y: -side };
+    const rs = side === 1 ? 1 : -1; // бік руки з ракеткою (праворукий)
+    const base: P3 = { x, y, z };
+    const speed = Math.hypot(p.vel.x, p.vel.y);
+    const vdir = speed > 0.05 ? { x: p.vel.x / speed, y: p.vel.y / speed } : { x: 0, y: 0 };
 
+    const lunging = p.mode === 'lunge' || (p.mode === 'recover' && p.modeDuration === PLAYER.lungeRecover);
+    const lt = p.mode === 'lunge' ? Math.min(1, p.modeTime / (p.modeDuration * 0.5)) : lunging ? 1 - p.modeTime / p.modeDuration : 0;
+    const airborne = p.mode === 'jump' || p.mode === 'split';
+
+    let footL: P3;
+    let footR: P3;
+    if (lunging) {
+      const ld = p.lungeDir;
+      footR = add(base, { x: ld.x * 0.7 * lt + rs * 0.1, y: ld.y * 0.7 * lt });
+      footL = add(base, { x: -ld.x * 0.35 * lt - rs * 0.12, y: -ld.y * 0.35 * lt });
+    } else {
+      const phase = Math.sin(p.time * (p.footwork === 'run' ? 20 : 15));
+      const stride = p.footwork === 'idle' || airborne ? 0 : 0.16;
+      const wide = p.mode === 'split' ? 0.24 : 0.18;
+      footL = add(base, { x: -rs * wide + vdir.x * stride * phase, y: vdir.y * stride * phase, z: Math.max(0, phase) * stride * 0.4 });
+      footR = add(base, { x: rs * wide - vdir.x * stride * phase, y: -vdir.y * stride * phase, z: Math.max(0, -phase) * stride * 0.4 });
+    }
+
+    const lean = { x: p.vel.x * 0.035, y: p.vel.y * 0.035 };
+    const hip = add(base, { x: (lunging ? p.lungeDir.x * 0.22 * lt : 0) + lean.x * 0.3, y: (lunging ? p.lungeDir.y * 0.22 * lt : 0) + lean.y * 0.3, z: 0.88 - 0.28 * lt });
+    const shoulder = add(hip, { x: lean.x + (lunging ? p.lungeDir.x * 0.18 * lt : 0), y: lean.y + (lunging ? p.lungeDir.y * 0.18 * lt : 0), z: 0.56 });
+    const shR = add(shoulder, { x: rs * 0.2 });
+    const shL = add(shoulder, { x: -rs * 0.2 });
+    const head = add(shoulder, { z: 0.24 });
+
+    let handR: P3;
+    let racketHead: P3;
+    let handL: P3;
+    if (lunging) {
+      handR = add(shR, { x: p.lungeDir.x * 0.5 * lt + fwd.x * 0.1, y: p.lungeDir.y * 0.5 * lt + fwd.y * 0.1, z: -0.35 });
+      racketHead = add(handR, { x: p.lungeDir.x * 0.5, y: p.lungeDir.y * 0.5, z: -0.05 });
+      handL = add(shL, { x: -p.lungeDir.x * 0.35, y: -p.lungeDir.y * 0.35, z: -0.25 });
+    } else if (p.mode === 'jump') {
+      // Замах над головою: ракетка за спиною, ліва рука вказує вгору.
+      handR = add(shR, { x: rs * 0.1, z: 0.25, y: -fwd.y * 0.1 });
+      racketHead = add(handR, { z: 0.3, y: -fwd.y * 0.35 });
+      handL = add(shL, { x: fwd.x * 0.3, y: fwd.y * 0.3, z: 0.45 });
+    } else {
+      // Готовність: ракетка попереду, головка вгору.
+      handR = add(shR, { x: rs * 0.1, y: fwd.y * 0.28, z: -0.3 });
+      racketHead = add(handR, { y: fwd.y * 0.12, z: 0.5 });
+      handL = add(shL, { y: fwd.y * 0.25, z: -0.35 });
+    }
+
+    // ---------- Малювання ----------
     const b = this.body;
     b.clear();
-    const s = toScreen(x, y, z);
-    const bx = Math.round(s.x);
-    const by = Math.round(s.y);
-    // facing: P1 дивиться вгору екрана (−1), P2 — вниз (+1).
-    const f = -p.side;
-    // Права рука (з ракеткою): у P1 — праворуч на екрані, у P2 — ліворуч.
-    const hand = p.side === 1 ? 1 : -1;
+    const ppm = pxPerMeter(y, 1);
+    const S = (q: P3) => toScreen(q.x, q.y, q.z);
+    const limb = (a: P3, c: P3, w: number, color: number) => {
+      const sa = S(a);
+      const sc = S(c);
+      b.moveTo(Math.round(sa.x), Math.round(sa.y))
+        .lineTo(Math.round(sc.x), Math.round(sc.y))
+        .stroke({ color, width: Math.max(1, Math.round(w * ppm)), cap: 'square' });
+    };
 
-    // Ноги: крок анімується від часу й типу футворку.
-    const stride = p.footwork === 'idle' ? 0 : Math.round(Math.sin(p.time * (p.footwork === 'run' ? 22 : 16)) * 2);
-    const legColor = pal.shorts;
-    if (p.mode === 'lunge' || (p.mode === 'recover' && p.modeDuration > 0.3)) {
-      // Випадна нога витягнута в напрямку випаду.
-      const lx = Math.round(bx + p.lungeDir.x * 6);
-      const ly = Math.round(by + p.lungeDir.y * 6);
-      b.rect(Math.min(bx, lx), Math.min(by, ly), Math.abs(lx - bx) + 2, Math.abs(ly - by) + 2).fill(legColor);
-      b.rect(lx - 1, ly - 1, 3, 3).fill(0xffffff);
-    } else if (p.footwork === 'chasse') {
-      b.rect(bx - 4 + stride, by - 1, 2, 3).fill(legColor);
-      b.rect(bx + 2 + stride, by - 1, 2, 3).fill(legColor);
+    const hipL = add(hip, { x: -rs * 0.12 });
+    const hipR = add(hip, { x: rs * 0.12 });
+    const kneeUp = (f: P3, h: P3) => add({ x: (f.x + h.x) / 2, y: (f.y + h.y) / 2, z: (f.z + h.z) / 2 }, { x: fwd.x * 0.06, y: fwd.y * 0.06 });
+
+    const drawLegs = () => {
+      for (const [f, h] of [
+        [footL, hipL],
+        [footR, hipR],
+      ] as const) {
+        const k = kneeUp(f, h);
+        limb(f, k, 0.11, pal.skin);
+        limb(k, h, 0.13, pal.skin);
+        const sf = S(f);
+        const sw = Math.max(2, Math.round(0.14 * ppm));
+        b.rect(Math.round(sf.x - sw / 2), Math.round(sf.y) - 1, sw, 2).fill(pal.shoes);
+      }
+      // Шорти.
+      limb(add(hipL, { z: -0.12 }), add(hipR, { z: -0.12 }), 0.22, pal.shorts);
+    };
+
+    const drawTorso = () => {
+      const pts = [add(hip, { x: -0.16 }), add(hip, { x: 0.16 }), add(shoulder, { x: 0.22 }), add(shoulder, { x: -0.22 })].map(S);
+      b.poly(pts.flatMap((q) => [Math.round(q.x), Math.round(q.y)]), true).fill(side === 1 ? pal.shirtDark : pal.shirt);
+      const sh = head;
+      const sc = S(sh);
+      const r = Math.max(2, Math.round(0.11 * ppm));
+      b.circle(Math.round(sc.x), Math.round(sc.y), r).fill(side === 1 ? pal.hair : pal.skin);
+      if (side === -1) b.rect(Math.round(sc.x) - r, Math.round(sc.y) - r, r * 2, Math.max(1, Math.round(r * 0.7))).fill(pal.hair);
+    };
+
+    const drawArms = () => {
+      limb(shL, handL, 0.08, pal.skin);
+      limb(shR, handR, 0.08, pal.skin);
+      // Ракетка: ручка + обідок.
+      limb(handR, racketHead, 0.03, 0x2b2b2b);
+      const rh = S(racketHead);
+      const rr = Math.max(1.5, 0.12 * ppm);
+      b.ellipse(Math.round(rh.x), Math.round(rh.y), rr, rr * 1.2).stroke({ color: 0xe8e8e8, width: 1, pixelLine: true });
+    };
+
+    drawLegs();
+    if (side === 1) {
+      // Зі спини: руки й ракетка частково за тулубом.
+      drawArms();
+      drawTorso();
+      // Ракетка над плечем має бути видно й зі спини.
+      const rh = S(racketHead);
+      if (racketHead.z > shoulder.z) {
+        const rr = Math.max(1.5, 0.12 * ppm);
+        b.ellipse(Math.round(rh.x), Math.round(rh.y), rr, rr * 1.2).stroke({ color: 0xe8e8e8, width: 1, pixelLine: true });
+      }
     } else {
-      b.rect(bx - 3, by - 1 + stride * f, 2, 3).fill(legColor);
-      b.rect(bx + 1, by - 1 - stride * f, 2, 3).fill(legColor);
+      drawTorso();
+      drawArms();
     }
-
-    // Плечі/тулуб (вид згори — овал 9×5).
-    b.rect(bx - 4, by - 2, 9, 4).fill(pal.shirt);
-    b.rect(bx - 3, by - 3, 7, 1).fill(pal.shirt);
-    b.rect(bx - 3, by + 2, 7, 1).fill(pal.shirtDark);
-    // Голова.
-    b.rect(bx - 1, by - 2 + f, 3, 3).fill(pal.skin);
-    b.rect(bx - 1, by - 2 + f - f, 3, 2).fill(pal.hair);
-    // Рука з ракеткою: витягнута вперед-убік.
-    const rx = bx + hand * 5;
-    const ry = by + f * 2;
-    b.rect(rx, ry, 1, 2).fill(pal.skin);
-    b.rect(rx - (hand < 0 ? 1 : 0), ry + f * 2 - (f < 0 ? 1 : 0), 2, 3).stroke({ color: 0xe8e8e8, width: 1, pixelLine: true });
-
-    // Індикатор «завантаженого» першого кроку після split-step.
-    if (p.loaded > 0) b.rect(bx - 4, by + 4, Math.ceil((p.loaded / 0.3) * 9), 1).fill(0xffd65a);
   }
 }

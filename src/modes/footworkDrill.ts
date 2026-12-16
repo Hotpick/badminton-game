@@ -5,7 +5,7 @@ import { Controller } from '../input/types';
 import { createNet } from '../render/court';
 import { P1_PALETTE, P2_PALETTE, PlayerView } from '../render/playerView';
 import { ShuttleView } from '../render/shuttleView';
-import { COLORS, toScreen } from '../render/view';
+import { COLORS, groundCircle, toScreen } from '../render/view';
 import { COURT, SIM_DT } from '../sim/constants';
 import { Assist, PLAYER, PlayerState, SplitGrade, createPlayer, gradeSplit, inReach, requestSplit, stepPlayer } from '../sim/player';
 import { SHOT_PRESETS } from '../sim/shotPresets';
@@ -59,9 +59,12 @@ export class FootworkDrill implements Mode {
   private readonly feeder: PlayerState = createPlayer(-1);
   private readonly shuttle: ShuttleState = createShuttle();
 
-  private readonly underNet = new Container();
-  private readonly overNet = new Container();
+  /** Підлога: тіні, зони, позначки. */
+  private readonly ground = new Container();
+  /** Об'єкти, відсортовані за глибиною (zIndex = y): гравці, сітка, волан. */
+  private readonly world = new Container();
   private readonly overlay = new Graphics();
+  private readonly hud = new Graphics();
   private readonly playerView = new PlayerView(P1_PALETTE);
   private readonly feederView = new PlayerView(P2_PALETTE);
   private readonly shuttleView = new ShuttleView();
@@ -91,11 +94,10 @@ export class FootworkDrill implements Mode {
     parts.push(new GamepadController(0));
     this.controller = new MergedController(parts);
 
-    this.underNet.sortableChildren = true;
-    this.overNet.sortableChildren = true;
-    this.layer.addChild(this.overlay, this.underNet, createNet(), this.overNet);
-    this.underNet.addChild(this.feederView.container);
-    this.overNet.addChild(this.playerView.container);
+    this.world.sortableChildren = true;
+    this.layer.addChild(this.ground, this.world, this.hud);
+    this.ground.addChild(this.overlay, this.feederView.ground, this.playerView.ground, this.shuttleView.shadow);
+    this.world.addChild(createNet(), this.feederView.container, this.playerView.container, this.shuttleView.container);
     this.feederView.showReach = false;
     this.feeder.pos = { x: 0, y: -4.5 };
     this.feeder.prevPos = { ...this.feeder.pos };
@@ -195,10 +197,6 @@ export class FootworkDrill implements Mode {
 
     const s = this.shuttle;
     const pos = s.phase === 'flight' ? lerp(s.prevPos, s.pos, alpha) : s.pos;
-    const c = this.shuttleView.container;
-    const parent = pos.y < 0 ? this.underNet : this.overNet;
-    if (c.parent !== parent) parent.addChild(c);
-    c.zIndex = toScreen(pos.x, pos.y).y + 0.5;
     this.shuttleView.update(pos, s.vel, s.phase === 'flight' || s.phase === 'landed');
 
     this.drawOverlay();
@@ -207,6 +205,7 @@ export class FootworkDrill implements Mode {
   private drawOverlay(): void {
     const g = this.overlay;
     g.clear();
+    this.hud.clear();
     // Базова позиція.
     const base = toScreen(0, PLAYER.baseDepth);
     g.rect(Math.round(base.x) - 1, Math.round(base.y), 3, 1).fill({ color: 0xffffff, alpha: 0.35 });
@@ -214,15 +213,14 @@ export class FootworkDrill implements Mode {
 
     // Замах робота: смужка, що заповнюється до моменту удару.
     if (this.phase === 'windup') {
-      const f = toScreen(this.feeder.pos.x, this.feeder.pos.y);
+      const f = toScreen(this.feeder.pos.x, this.feeder.pos.y, 2.2);
       const w = Math.round((this.phaseTime / WINDUP) * 12);
-      g.rect(Math.round(f.x) - 6, Math.round(f.y) - 10, 12, 2).fill({ color: 0x000000, alpha: 0.5 });
-      g.rect(Math.round(f.x) - 6, Math.round(f.y) - 10, w, 2).fill(COLORS.predict);
+      this.hud.rect(Math.round(f.x) - 6, Math.round(f.y), 12, 2).fill({ color: 0x000000, alpha: 0.5 });
+      this.hud.rect(Math.round(f.x) - 6, Math.round(f.y), w, 2).fill(COLORS.predict);
     }
 
     if (this.landingMark) {
-      const m = toScreen(this.landingMark.x, this.landingMark.y);
-      g.circle(Math.round(m.x), Math.round(m.y), 3).stroke({ color: this.landingMark.ok ? COLORS.in : COLORS.out, width: 1, pixelLine: true });
+      groundCircle(g, this.landingMark.x, this.landingMark.y, 0.18, 12).stroke({ color: this.landingMark.ok ? COLORS.in : COLORS.out, width: 1, pixelLine: true });
     }
   }
 
