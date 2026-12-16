@@ -113,12 +113,14 @@ export function paintAthlete(g: Graphics, pose: Pose, pal: PlayerPalette, p: Pla
     const k = project(kneeWorld);
     const direction = pose[`toeDir${side}`];
     const heel = side === 'L' ? pose.heel : 0;
+    const toe = side === 'R' ? pose.leadToeLift : 0;
     // Будуємо кросівок від опорної точки на корті. Носок обертається
     // без дзеркального перевороту, коли стопа проходить через центр.
     const shoe = (along: number, across: number, height: number) => toScreen(
       footWorld.x + along * direction.x - across * direction.y,
       footWorld.y + along * direction.y + across * direction.x,
-      footWorld.z + height + heel * Math.max(0, 0.145 - along) * 0.36,
+      footWorld.z + height + heel * Math.max(0, 0.145 - along) * 0.36
+        + toe * Math.max(0, along + 0.055) * 0.40,
     );
     const hem = mix(h, k, 0.57);
     const ankle = shoe(-0.02, 0, 0.065);

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Badminton Physics"
+  short_description: "Check shuttle trajectories, drag, and contact"
+  default_prompt: "Use $badminton-physics to compare a smash and a clear before and after the change."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Pixel Art Character"
+  short_description: "Refine silhouettes, outfits, and PixiJS rendering"
+  default_prompt: "Use $pixel-art-character to check how clearly the hands, racket, and shoes read for both players."

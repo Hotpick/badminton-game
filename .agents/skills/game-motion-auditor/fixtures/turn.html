@@ -1,0 +1,32 @@
+<style>body{margin:0;background:#133244}canvas{image-rendering:pixelated;width:1200px}</style>
+<script type="module">
+import {Application} from 'pixi.js'
+import {PlayerView,P1_PALETTE,P2_PALETTE} from '/src/render/playerView'
+import {createPlayer,stepPlayer} from '/src/sim/player'
+import {newSwing} from '/src/sim/swing'
+import {emptyInput} from '/src/input/types'
+import {toScreen} from '/src/render/view'
+const app=new Application()
+await app.init({width:400,height:324,resolution:2,background:0x256b62,antialias:false})
+document.body.appendChild(app.canvas)
+for(let row=0;row<4;row++)for(let i=0;i<6;i++){
+const side=row>=2?-1:1
+const p=createPlayer(side),v=new PlayerView(side===1?P1_PALETTE:P2_PALETTE)
+v.showReach=false;v.showPower=false
+for(let n=0;n<[42,62,81,99,111,135][i];n++){
+let input=emptyInput()
+const corner=row%2===0?-1:1
+if(n<=62)input.move={x:corner*side,y:side}
+input.explosivePressed=n===62
+stepPlayer(p,input,{autoReturn:false})
+if(n>=42&&n<98)p.swing={...newSwing('power'),stroke:'overhead',forehand:true,t:(n-42)/120,power:.9}
+else p.swing=null
+const point={x:p.pos.x+.34*side,y:p.pos.y-.4*side,z:2.85}
+if(n===98)v.strike(p,point,'smash-jump')
+v.update(p,1,point,false)
+}
+let origin=toScreen(p.pos.x,p.pos.y),s=side===1?1.06:1.55
+for(const c of [v.ground,v.container]){c.scale.set(s);c.position.set(33+66*i-origin.x*s,76+80*row-origin.y*s);app.stage.addChild(c)}
+}
+app.render()
+</script>

@@ -45,16 +45,21 @@ export function launchShuttle(s: ShuttleState, pos: Vec3, vel: Vec3): void {
   s.landing = null;
 }
 
-/** Прискорення: гравітація + квадратичний опір повітря. */
+/** Half a gravity step, exact quadratic drag, then the remaining half-step of gravity. */
 function integrate(p: Vec3, v: Vec3, h: number): void {
-  const speed = Math.hypot(v.x, v.y, v.z);
-  const d = DRAG_K * speed;
-  v.x += -d * v.x * h;
-  v.y += -d * v.y * h;
-  v.z += (-GRAVITY - d * v.z) * h;
-  p.x += v.x * h;
-  p.y += v.y * h;
-  p.z += v.z * h;
+  const gravityKick = 0.5 * GRAVITY * h;
+  const vz = v.z - gravityKick;
+  const drag = DRAG_K * Math.hypot(v.x, v.y, vz) * h;
+  // With gravity split off, the velocity direction stays fixed and speed
+  // decays as 1 / (1 + drag). Integrate that decay for position as well.
+  const travel = drag > 0 ? h * Math.log1p(drag) / drag : h;
+  const decay = 1 / (1 + drag);
+  p.x += v.x * travel;
+  p.y += v.y * travel;
+  p.z += vz * travel;
+  v.x *= decay;
+  v.y *= decay;
+  v.z = vz * decay - gravityKick;
 }
 
 /** Один крок симуляції (SIM_DT) з підкроками, сіткою й підлогою. */
@@ -92,6 +97,7 @@ export function stepShuttle(s: ShuttleState, dt: number = SIM_DT): void {
     // Підлога.
     if (s.pos.z <= 0) {
       const t = before.z / (before.z - s.pos.z || 1);
+      s.flightTime -= h * (1 - t);
       s.pos.x = before.x + (s.pos.x - before.x) * t;
       s.pos.y = before.y + (s.pos.y - before.y) * t;
       s.pos.z = 0;

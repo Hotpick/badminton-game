@@ -1,0 +1,26 @@
+<style>body{margin:0;background:#133244}canvas{image-rendering:pixelated;width:1200px}</style>
+<script type="module">
+import {Application} from 'pixi.js'
+import {PlayerView,P1_PALETTE,P2_PALETTE} from '/src/render/playerView'
+import {createPlayer,stepPlayer} from '/src/sim/player'
+import {emptyInput} from '/src/input/types'
+import {toScreen} from '/src/render/view'
+const app=new Application()
+await app.init({width:400,height:248,resolution:2,background:0x256b62,antialias:false})
+document.body.appendChild(app.canvas)
+for(let row=0;row<4;row++)for(let i=0;i<6;i++){
+const side=row===3?-1:1
+const p=createPlayer(side),v=new PlayerView(side===1?P1_PALETTE:P2_PALETTE)
+v.showReach=false;v.showPower=false
+for(let n=0;n<[1,13,26,36,55,78][i];n++){
+let input=emptyInput()
+input.move=row===0?{x:1,y:-.25}:row===1?{x:-1,y:-.25}:{x:0,y:side}
+if(row<2){input.explosivePressed=n===0;if(n>3)input.move={x:0,y:0}}
+stepPlayer(p,input,{autoReturn:false})
+v.update(p,1,{x:.1,y:0,z:2},false)
+}
+let origin=toScreen(p.pos.x,p.pos.y),s=side===1?1.06:1.55
+for(const c of [v.ground,v.container]){c.scale.set(s);c.position.set(33+66*i-origin.x*s,51+62*row-origin.y*s);app.stage.addChild(c)}
+}
+app.render()
+</script>

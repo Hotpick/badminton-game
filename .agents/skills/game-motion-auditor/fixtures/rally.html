@@ -1,0 +1,50 @@
+<style>body{margin:0;background:#133244;color:white}canvas{image-rendering:pixelated;width:1200px}#stage{display:none}</style>
+<div id="stage"></div><div id="status">Loading</div>
+<script type="module">
+import {Application} from 'pixi.js'
+import {MatchMode} from '/src/modes/match'
+import {HitDrill} from '/src/modes/hitDrill'
+import {createCourt} from '/src/render/court'
+import {AiPlayer,AI_LEVELS} from '/src/ai/aiPlayer'
+import {defaultSettings} from '/src/ui/settings'
+import {SCORING} from '/src/sim/rules'
+const status=document.getElementById('status')
+try {
+const app=new Application()
+await app.init({width:400,height:240,resolution:2,antialias:false,autoStart:false,preserveDrawingBuffer:true})
+document.body.appendChild(app.canvas)
+app.stage.addChild(createCourt())
+const drill=new HitDrill(defaultSettings().players[0])
+app.stage.addChild(drill.layer)
+for(let i=0;i<500;i++){drill.step();if(i%2===0)drill.render(.5);if(i%20===0)app.render()}
+app.stage.removeChild(drill.layer)
+const m=new MatchMode({system:Object.values(SCORING)[0],opponent:{kind:'ai',level:'hard'},p1Ai:'hard',p1Pad:null,settings:defaultSettings()})
+let slide=0,plants=0,lunges=0,worst=0
+for(const view of m.views){
+  const rig=view.skeleton, sample=rig.sample.bind(rig)
+  let last
+  rig.sample=(...args)=>{
+    const pose=sample(...args), p=args[0]
+    if(p.mode==='lunge')lunges++
+    if(last&&m.phase==='rally')for(const leg of ['L','R']){
+      const foot=pose['foot'+leg],old=last['foot'+leg]
+      if(foot.z<1e-6&&old.z<1e-6){plants++;slide=Math.max(slide,Math.hypot(foot.x-old.x,foot.y-old.y))}
+      const hip=pose['hip'+leg],knee=pose['knee'+leg]
+      worst=Math.max(worst,Math.abs(Math.hypot(knee.x-hip.x,knee.y-hip.y,knee.z-hip.z)-.47),Math.abs(Math.hypot(knee.x-foot.x,knee.y-foot.y,knee.z-foot.z)-.5))
+    }
+    last=pose
+    return pose
+  }
+}
+app.stage.addChild(m.layer)
+let hits=0,frames=0
+for(let i=0;i<9600;i++){
+m.step()
+if(i%2===0){m.render(.5);frames++;if(i%20===0)app.render()}
+if(m.shots>hits){hits=m.shots;if(hits>=4&&m.stats.rallies>9)break}
+if(m.stats.rallies>9 && m.shots>=2)break
+}
+m.render(.5);app.render()
+status.textContent=JSON.stringify({frames,plants,slide,worst,lunges,stats:m.stats})
+}catch(e){status.textContent=e.stack}
+</script>

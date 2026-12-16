@@ -174,11 +174,28 @@ function solveByMetric(
   const netAngle = Number.isFinite(toNet) ? Math.atan2(1.55 - from.z, toNet) : -40 * deg;
   let lo = Math.max(-40 * deg, netAngle - 8 * deg);
   let loRes = at(lo);
+  let below: number | undefined;
   while (!loRes && lo < 85 * deg) {
+    below = lo;
     lo += 6 * deg;
     loRes = at(lo);
   }
   if (!loRes) return null;
+  // A coarse scan can skip the requested low trajectory just above the net.
+  // Refine the feasible bound before accepting an overshoot.
+  if (below !== undefined && desired >= 0 && loRes.m - desired > 0.01) {
+    let lower = below;
+    for (let i = 0; i < 10 && loRes.m > desired; i++) {
+      const mid = (lower + lo) / 2;
+      const result = at(mid);
+      if (result) {
+        lo = mid;
+        loRes = result;
+      } else {
+        lower = mid;
+      }
+    }
+  }
   // Найвищий кут, де ціль ще досяжна (на крутих кутах опір повітря «з'їдає» дальність).
   let hi = 85 * deg;
   let hiRes = at(hi);

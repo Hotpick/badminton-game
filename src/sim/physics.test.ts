@@ -21,6 +21,26 @@ describe('shuttle physics', () => {
     expect(len(s.vel)).toBeLessThan(60);
   });
 
+  it('keeps a fixed-speed smash landing within 0.1 mm across time steps', () => {
+    const fly = (hz: number) => {
+      const shuttle = createShuttle();
+      launchShuttle(shuttle, v3(0, 4, 2.7), v3(0, -100, -10));
+      for (let tick = 0; tick < hz && shuttle.phase === 'flight'; tick++) {
+        stepShuttle(shuttle, 1 / hz);
+      }
+      expect(shuttle.phase).toBe('landed');
+      expect(shuttle.hitNet).toBe(false);
+      return shuttle;
+    };
+    const reference = fly(1920);
+    for (const hz of [60, 120, 240, 480]) {
+      const flight = fly(hz);
+      expect(Math.abs(flight.landing!.y - reference.landing!.y)).toBeLessThan(0.0001);
+      expect(Math.abs(flight.netClearance! - reference.netClearance!)).toBeLessThan(0.0001);
+      expect(Math.abs(flight.flightTime - reference.flightTime)).toBeLessThan(0.0001);
+    }
+  });
+
   it('falls almost vertically at the end of a high clear (steep descent)', () => {
     const p = predictFlight(v3(0, 5.8, 2.6), v3(0, -30, 30));
     const n = p.samples.length;

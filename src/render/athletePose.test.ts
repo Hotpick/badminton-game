@@ -29,6 +29,23 @@ describe.each([1, -1] as const)('athlete on side %i', side => {
     }
   });
 
+  it('rolls the lead shoe from heel to sole without moving its plant point', () => {
+    const player = createPlayer(side);
+    const model = new AthletePose();
+    const poses = [];
+    for (let tick = 0; tick <= 43; tick++) {
+      const input = emptyInput();
+      input.move = { x: 0.8 * side, y: -0.6 * side };
+      input.explosivePressed = tick === 2;
+      stepPlayer(player, input, { autoReturn: false });
+      poses.push(model.sample(player, 1, null, false, null, null));
+    }
+    expect(poses[15].leadToeLift).toBe(0);
+    expect(poses[27].leadToeLift).toBeGreaterThan(0.9);
+    expect(poses[39].leadToeLift).toBe(0);
+    for (const pose of poses.slice(29)) expect(pose.footR).toEqual(poses[29].footR);
+  });
+
   it('keeps joints finite through split, jump, braking and recovery', () => {
     const p = createPlayer(side);
     const model = new AthletePose();

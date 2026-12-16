@@ -1,0 +1,57 @@
+<style>body{margin:0;background:#256b62}canvas{image-rendering:pixelated;width:1200px}</style>
+<script type="module">
+import {Application,Text} from 'pixi.js'
+import {PlayerView,P1_PALETTE,P2_PALETTE} from '/src/render/playerView'
+import {createPlayer,stepPlayer} from '/src/sim/player'
+import {emptyInput} from '/src/input/types'
+import {toScreen} from '/src/render/view'
+import {newSwing} from '/src/sim/swing'
+import {SHOT_NAMES,strokeFor} from '/src/sim/shots'
+function profile(shot) {
+  switch (shot) {
+    case 'serve-short': return ['soft',1];
+    case 'serve-high': return ['high',1];
+    case 'serve-flick': return ['power',1];
+    case 'serve-drive': return ['flat',1];
+    case 'lift': return ['high',0.35];
+    case 'lift-att': return ['flat',0.55];
+    case 'clear': return ['high',2.45];
+    case 'clear-att': return ['flat',2.35];
+    case 'drive': case 'frame': return ['flat',1.45];
+    case 'push': return ['flat',1.1];
+    case 'net-shot': case 'cross-net': case 'block': return ['soft',0.85];
+    case 'net-kill': return ['power',1.8];
+    case 'smash-jump': return ['power',2.9];
+    case 'smash': case 'smash-stick': case 'smash-half': return ['power',2.5];
+    default: return ['soft',2.4];
+  }
+}
+const app=new Application()
+await app.init({width:600,height:744,resolution:2,background:0x256b62,antialias:false})
+document.body.appendChild(app.canvas)
+const list=Object.keys(SHOT_NAMES)
+for(let j=0;j<list.length;j++){
+const shot=list[j], [family,z]=profile(shot), row=j%12, col=Math.floor(j/12)
+const text=new Text({text:shot,style:{fontSize:8,fill:0xffffff}})
+text.position.set(2+300*col,32+62*row)
+app.stage.addChild(text)
+for(let i=0;i<4;i++){
+const side=i===3?-1:1,forehand=!i||i===3||shot.startsWith('serve'),serve=shot.startsWith('serve')
+const p=createPlayer(side),v=new PlayerView(side===1?P1_PALETTE:P2_PALETTE)
+v.showReach=false;v.showPower=false
+for(let n=0;n<=[48,60,70,62][i];n+=2){
+const input=emptyInput()
+if(z<1.9&&!serve&&n===36){input.move={x:(forehand?1:-1)*side,y:-side*.52};input.explosivePressed=true}
+if(shot==='smash-jump'&&n===24)input.explosivePressed=true
+stepPlayer(p,input,{autoReturn:false});stepPlayer(p,emptyInput(),{autoReturn:false})
+const point={x:p.pos.x+side*(serve?.15:forehand?.48:-.48),y:p.pos.y-side*(serve?.35:.45),z}
+p.swing=n>=24&&n<=60?{...newSwing(family),forehand,stroke:strokeFor(z,p.z),t:(n-24)/120,power:.6,swingAt:n>=52?p.time+(60-n)/120:null,releasedAt:p.time-(n-52)/120}:null
+if(n===60)v.strike(p,point,shot)
+if(n===60)p.swing=null
+v.update(p,1,point,serve&&n<60)
+}
+let origin=toScreen(p.pos.x,p.pos.y),s=side===1?.92:1.26
+for(const c of [v.ground,v.container]){c.scale.set(s);c.position.set(78+300*col+57*i-origin.x*s,55+62*row-origin.y*s);app.stage.addChild(c)}
+}}
+app.render()
+</script>

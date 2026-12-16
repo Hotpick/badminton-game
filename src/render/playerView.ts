@@ -78,11 +78,11 @@ export class PlayerView {
     }
 
     const now = p.time + (alpha - 1) * SIM_DT;
-    if (this.hit && now - this.hit.at > 0.45) this.hit = undefined;
+    if (this.hit && now - (this.hit.firstFrame ?? this.hit.at) > 0.45) this.hit = undefined;
     if (this.reaction && now - this.reaction.at > 1.75) this.reaction = undefined;
-    // Після кількох кроків симуляції все одно показуємо точний контакт на першому кадрі.
+    // Start the visual follow-through on the frame that actually shows contact.
     if (this.hit) this.hit.firstFrame ??= now;
-    const hit = this.hit ? { ...this.hit, age: this.hit.firstFrame === now ? 0 : Math.max(0, now - this.hit.at) } : null;
+    const hit = this.hit ? { ...this.hit, age: Math.max(0, now - (this.hit.firstFrame ?? this.hit.at)) } : null;
     const reaction = this.reaction ? { won: this.reaction.won, age: Math.max(0, now - this.reaction.at) } : null;
     const pose = this.skeleton.sample(p, alpha, shuttle, serving, hit, reaction);
     const b = this.body;

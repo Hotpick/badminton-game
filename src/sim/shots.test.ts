@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PlayerInput, ShotFamily, emptyInput } from '../input/types';
 import { COURT, SIM_DT, inSinglesCourt } from './constants';
-import { ContactContext, ShotType, contactQuality, gradeTiming, planShot, resolveShot } from './shots';
+import { ContactContext, ShotType, contactQuality, gradeTiming, planShot, resolveShot, solvePlan } from './shots';
 import { SHOT_PRESETS } from './shotPresets';
 import { predictFlight, solveShot } from './trajectory';
 import { ContactEvent, LandEvent, World } from './world';
@@ -202,5 +202,31 @@ describe('serve', () => {
     expect(-l!.pos.y).toBeGreaterThan(COURT.shortServiceLine);
     expect(-l!.pos.y).toBeLessThan(COURT.shortServiceLine + 1);
     expect(inSinglesCourt(l!.pos.x, l!.pos.y)).toBe(true);
+  });
+});
+
+describe('low and short trajectories', () => {
+  it('finds the low branch for a powerful cross-court net shot', () => {
+    const from = v3(0.6, 0.9, 0.9);
+    const target = { x: -1.792, y: -0.94 };
+    const plan = { type: 'cross-net' as const, target, aimTarget: target, by: { kind: 'netClearance' as const, m: 0.05 } };
+    const shot = solvePlan(plan, from, 1);
+    const flight = predictFlight(from, shot.vel, false);
+    expect(flight.hitNet).toBe(false);
+    expect(Math.abs(flight.netClearance! - 0.05)).toBeLessThan(0.012);
+    expect(shot.error).toBeLessThan(0.005);
+  });
+
+  it('reduces speed when a fixed-speed stick smash would miss an in-bounds target and go out', () => {
+    const from = v3(0.6, 4.5, 2.7);
+    const target = { x: -2.24, y: -2.996 };
+    const plan = { type: 'smash-stick' as const, target, aimTarget: target, by: { kind: 'speed' as const, mps: 64 } };
+    const shot = solvePlan(plan, from, 1);
+    const flight = predictFlight(from, shot.vel, false);
+    expect(shot.speed).toBeLessThan(64);
+    expect(shot.elevationRad).toBeLessThan(0);
+    expect(shot.error).toBeLessThan(0.01);
+    expect(flight.hitNet).toBe(false);
+    expect(inSinglesCourt(flight.landing!.x, flight.landing!.y)).toBe(true);
   });
 });

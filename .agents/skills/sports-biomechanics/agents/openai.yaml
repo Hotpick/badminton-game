@@ -1,0 +1,4 @@
+interface:
+  display_name: "Sports Biomechanics"
+  short_description: "Review anatomy, foot support, and weight transfer"
+  default_prompt: "Use $sports-biomechanics to evaluate lunges and smash landings on both sides of the court."

@@ -1,8 +1,8 @@
 import type { ShotFamily } from '../input/types';
-import { COURT, NET, netHeightAt } from './constants';
+import { COURT, NET, inSinglesCourt, netHeightAt } from './constants';
 import type { Side } from './player';
 import type { Stroke } from './swing';
-import { LaunchSolution, SolveBy, solveForApex, solveShot } from './trajectory';
+import { LaunchSolution, SolveBy, predictFlight, solveForApex, solveForNetClearance, solveShot } from './trajectory';
 import type { Vec3 } from './vec3';
 
 /**
@@ -243,7 +243,18 @@ export function planShot(type: ShotType, ctx: ContactContext, rand: () => number
 /** Розв'язати траєкторію плану. Якщо не вийшло (ціль недосяжна) — запасний варіант: свічка в центр. */
 export function solvePlan(plan: ShotPlan, contact: Vec3, side: Side): LaunchSolution {
   const s = solveShot(contact, plan.target, plan.by);
-  if (s) return s;
+  if (s) {
+    if (plan.by.kind === 'speed' && s.error > 0.05 && inSinglesCourt(plan.target.x, plan.target.y)) {
+      const landing = predictFlight(contact, s.vel, false).landing;
+      if (landing && !inSinglesCourt(landing.x, landing.y)) {
+        // A fixed-speed smash can skip from the net straight past an in-bounds
+        // target. Ease off only when that solution would send the shuttle out.
+        const shorter = solveForNetClearance(contact, plan.target, 0.025);
+        if (shorter && shorter.speed < s.speed && shorter.error < 0.01) return shorter;
+      }
+    }
+    return s;
+  }
   const fallback = { x: 0, y: -side * 4 };
   return solveForApex(contact, fallback, Math.max(contact.z + 1, 4)) ?? { vel: { x: 0, y: -side * 10, z: 10 }, speed: 14, elevationRad: Math.PI / 4, error: 99 };
 }

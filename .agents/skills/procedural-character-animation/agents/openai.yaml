@@ -1,0 +1,4 @@
+interface:
+  display_name: "Procedural Character Animation"
+  short_description: "Tune joint motion, foot planting, and racket contact"
+  default_prompt: "Use $procedural-character-animation to find what causes the racket arm to jerk between preparation and contact."

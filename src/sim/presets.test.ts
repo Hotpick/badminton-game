@@ -14,6 +14,9 @@ describe('shot presets', () => {
       expect(sol.error).toBeLessThan(0.05);
       const f = predictFlight(from, sol.vel, false);
       expect(f.hitNet).toBe(false);
+      if (p.solve.kind === 'netClearance') {
+        expect(Math.abs(f.netClearance! - p.solve.m)).toBeLessThan(0.012);
+      }
       expect(inSinglesCourt(f.landing!.x, f.landing!.y)).toBe(true);
       // Реалістичні межі початкової швидкості: 10–450 км/год.
       expect(sol.speed * 3.6).toBeGreaterThan(10);

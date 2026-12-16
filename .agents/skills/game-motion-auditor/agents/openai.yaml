@@ -1,0 +1,4 @@
+interface:
+  display_name: "Game Motion Auditor"
+  short_description: "Reproduce motion defects and compare frames"
+  default_prompt: "Use $game-motion-auditor to check for foot sliding and verify racket contact with the shuttle."

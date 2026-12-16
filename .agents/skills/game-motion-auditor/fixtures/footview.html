@@ -1,0 +1,34 @@
+<style>body{margin:0;background:#133244}canvas{image-rendering:pixelated;width:1200px}</style>
+<script type="module">
+import {Application,Graphics,Text} from 'pixi.js'
+import {PlayerView,P1_PALETTE,P2_PALETTE} from '/src/render/playerView'
+import {createPlayer,stepPlayer} from '/src/sim/player'
+import {emptyInput} from '/src/input/types'
+import {toScreen} from '/src/render/view'
+const app=new Application()
+await app.init({width:480,height:480,resolution:2,background:0x256b62,antialias:false})
+document.body.appendChild(app.canvas)
+const labels=['Back left','Back right','Side step','Brake & turn','Left lunge','Right lunge','Net lunge','Rear • P2']
+for(let row=0;row<8;row++){
+const txt=new Text({text:labels[row],style:{fontSize:8,fill:0xffffff}})
+txt.position.set(3,60*row+26)
+app.stage.addChild(txt)
+for(let i=0;i<6;i++){
+const side=row===7?-1:1
+const p=createPlayer(side),v=new PlayerView(side===1?P1_PALETTE:P2_PALETTE)
+v.showReach=false;v.showPower=false
+let lunge=row>=4&&row<=6
+let end=(lunge?[12,24,36,46,62,82]:[22,38,50,62,72,88])[i]
+for(let n=0;n<=end;n++){
+let input=emptyInput()
+let [x,y]=[[-1,1],[1,1],[1,0],[n<44?1:-1,0],[-1,-.3],[1,-.3],[0,-1],[-1,1]][row]
+if(!lunge||n===8)input.move={x:x*side,y:y*side}
+if(lunge&&n===8)input.explosivePressed=true
+stepPlayer(p,input,{autoReturn:false})
+if(!(n%2))v.update(p,1,{x:0,y:0,z:2},false)
+}
+let origin=toScreen(p.pos.x,p.pos.y),s=side===1?1.12:1.55
+for(const c of [v.ground,v.container]){c.scale.set(s);c.position.set(88+70*i-origin.x*s,51+60*row-origin.y*s);app.stage.addChild(c)}
+}}
+app.render()
+</script>

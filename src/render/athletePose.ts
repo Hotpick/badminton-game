@@ -13,7 +13,7 @@ export interface Pose {
   elbowL: Vec3; elbowR: Vec3;
   handL: Vec3; handR: Vec3;
   head: Vec3; racketHead: Vec3;
-  gazeX: number; gazeZ: number; chestYaw: number; toeL: number; toeR: number; heel: number;
+  gazeX: number; gazeZ: number; chestYaw: number; toeL: number; toeR: number; heel: number; leadToeLift: number;
 }
 
 type Hit = { point: Vec3; shot: ShotType; age: number; forehand: boolean };
@@ -518,7 +518,7 @@ export class AthletePose {
       wind = local(0.305, 0.22, -0.176);
       cock = local(-0.87, -0.11 - coil, -0.48);
     } else if (high) {
-      wind = fore ? local(0.149, -0.175 * coil, 0.288) : local(-0.354, 0.235, 0.12);
+      wind = fore ? local(0.117 + 0.032 * coil, -0.235 * coil, 0.19 + 0.148 * coil) : local(-0.354, 0.235, 0.12);
       cock = fore ? local(-0.32, -0.91, -0.26 * coil) : local(-0.79, -0.38, -0.43);
     } else if (low || serve || shot === 'lift') {
       wind = fore ? local(0.245, -0.41 * coil, -0.436) : local(-0.445, 0.232, -0.32);
@@ -579,6 +579,8 @@ export class AthletePose {
     }
     const racketHead = hit?.age === 0 ? { ...hit.point } : add(handR, this.racketAxis, SHAFT + correction);
     const heel = smooth(0, 0.11, elapsed) * (1 - smooth(0.31, 0.51, elapsed));
-    return { chestYaw, toeDirL, toeDirR, toeL: toeDirL.x, toeR: toeDirR.x, heel, hipL, hipR, kneeL, kneeR, footL, footR, shL, shR, elbowL, elbowR, handL, handR, head, racketHead, gazeX, gazeZ };
+    // The lead heel meets the court first. Lower the toe as the lead knee takes the load.
+    const leadToeLift = smooth(plantAt - 0.07, plantAt, elapsed) * (1 - smooth(plantAt, plantAt + 0.078, elapsed));
+    return { chestYaw, toeDirL, toeDirR, toeL: toeDirL.x, toeR: toeDirR.x, heel, leadToeLift, hipL, hipR, kneeL, kneeR, footL, footR, shL, shR, elbowL, elbowR, handL, handR, head, racketHead, gazeX, gazeZ };
   }
 }
