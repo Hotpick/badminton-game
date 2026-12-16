@@ -9,6 +9,10 @@ import { ShuttleView } from '../render/shuttleView';
 import { COLORS, groundCircle, toScreen } from '../render/view';
 import { lookAhead } from '../render/cameraRig';
 import { Mode, TouchAction, fmt } from './mode';
+import { type LabHand, type LabRally, type LabScenario, buildLabRally } from './labRally';
+import { ARM_AND_RACKET, LabPlayback, shoulderToContact } from './labPlayback';
+import { SHOT_NAMES } from '../sim/shots';
+import { toast } from '../ui/toast';
 
 type Outcome = 'in' | 'out' | 'net';
 
@@ -43,9 +47,19 @@ const kmh = (mps: number) => mps * 3.6;
 const outcomeLabel = (o: Outcome | null) =>
   o === 'in' ? '<span class="ok">В полі</span>' : o === 'out' ? '<span class="bad">Аут</span>' : o === 'net' ? '<span class="warn">Сітка</span>' : '—';
 
+const SPEEDS = [1, 0.5, 0.25, 0.1];
+const HAND_LABEL: Record<LabHand, string> = { auto: 'авто', fh: 'forehand', bh: 'backhand' };
+const VERDICT: Record<string, string> = {
+  returned: '<span class="ok">AI відбив</span>',
+  body: '<span class="warn">Влучання в тіло</span>',
+  'body-then-contact': '<span class="bad">БАГ: тіло, а потім відбив</span>',
+  missed: '<span class="warn">AI не дістав</span>',
+};
+
 /**
  * Пісочниця етапу 1: вибір еталонного удару, точка удару й ціль мишкою,
  * прогноз траєкторії, живий політ, статистика.
+ * З гравцем: робот подає, гравець біжить і б'є — сценарний розіграш для перевірки анімації (labRally.ts).
  */
 export class ShotLab implements Mode {
   readonly title = 'Лабораторія ударів';
@@ -61,8 +75,23 @@ export class ShotLab implements Mode {
   liveOutcome: Outcome | null = null;
   showPrediction = true;
 
+  /** Режим з гравцем: розіграш «подача робота → біг → удар». */
+  playerOn = true;
+  scenario: LabScenario = 'shot';
+  hand: LabHand = 'auto';
+  /** Ручні фіксації (null — випадково). */
+  fixedContact: { x: number; y: number } | null = null;
+  fixedTarget: { x: number; y: number } | null = null;
+  seed = 1;
+  private nextSeed = Math.floor(Math.random() * 1e6);
+  private playback: LabPlayback | null = null;
+  private shoulderGap: number | null = null;
+  private labSpeed = 1;
+  private labAutoStop = true;
+
   private trail: Vec3[] = [];
   private readonly overlay = new Graphics();
+  private readonly groundLayer = new Container();
   private readonly world = new Container();
   private readonly net = createNet();
   private readonly shuttleView = new ShuttleView();
@@ -71,8 +100,9 @@ export class ShotLab implements Mode {
   constructor() {
     this.world.sortableChildren = true;
     this.world.addChild(this.net, this.shuttleView.container);
-    this.layer.addChild(this.shuttleView.shadow, this.world, this.overlay);
+    this.layer.addChild(this.groundLayer, this.shuttleView.shadow, this.world, this.overlay);
     this.selectPreset(SHOT_PRESETS[0]);
+    if (this.playerOn) this.play();
   }
 
   setOnChange(fn: () => void): void {
@@ -132,7 +162,48 @@ export class ShotLab implements Mode {
     };
   }
 
+  /** Новий розіграш з гравцем: `same` — той самий seed (повтор для сповільненого перегляду). */
+  play(same = false): void {
+    if (!same) this.seed = this.nextSeed++;
+    let rally: LabRally;
+    try {
+      rally = buildLabRally({
+        seed: this.seed, preset: this.preset, hand: this.hand, contact: this.fixedContact, target: this.fixedTarget, scenario: this.scenario,
+      });
+    } catch (e) {
+      toast([{ text: 'Не вдалося побудувати розіграш', cls: 'bad' }, { text: (e as Error).message }], 2000);
+      return;
+    }
+    this.playback?.detach();
+    const pb = new LabPlayback(rally, this.shuttleView);
+    pb.speed = this.labSpeed;
+    pb.autoStop = this.labAutoStop;
+    pb.attach(this.groundLayer, this.world);
+    pb.setOnEvent(() => this.onChange());
+    this.playback = pb;
+    this.shoulderGap = shoulderToContact(rally);
+    this.trail = [];
+    this.liveOutcome = null;
+    this.onChange();
+  }
+
+  private stopPlayback(): void {
+    this.playback?.detach();
+    this.playback = null;
+  }
+
+  setPlayerOn(on: boolean): void {
+    this.playerOn = on;
+    if (on) this.play();
+    else this.stopPlayback();
+    this.onChange();
+  }
+
   launch(): void {
+    if (this.playerOn) {
+      this.play();
+      return;
+    }
     if (!this.solution) return;
     launchShuttle(this.shuttle, this.from, this.solution.vel);
     this.trail = [];
@@ -141,6 +212,10 @@ export class ShotLab implements Mode {
   }
 
   step(): void {
+    if (this.playback) {
+      this.playback.step();
+      return;
+    }
     const was = this.shuttle.phase;
     stepShuttle(this.shuttle);
     if (this.shuttle.phase === 'flight') this.trail.push({ ...this.shuttle.pos });
@@ -151,6 +226,11 @@ export class ShotLab implements Mode {
   }
 
   render(alpha: number): void {
+    if (this.playback) {
+      this.playback.render(alpha);
+      this.drawFixations();
+      return;
+    }
     const s = this.shuttle;
     const pos = s.phase === 'flight' ? lerp(s.prevPos, s.pos, alpha) : s.pos;
 
@@ -209,6 +289,18 @@ export class ShotLab implements Mode {
     }
   }
 
+  /** Зафіксовані мишкою точка удару й ціль (у режимі з гравцем). */
+  private drawFixations(): void {
+    const g = this.overlay;
+    g.clear();
+    if (this.fixedContact) {
+      groundCircle(g, this.fixedContact.x, this.fixedContact.y, 0.3, 14).stroke({ color: COLORS.launcher, width: 1, pixelLine: true });
+    }
+    if (this.fixedTarget) {
+      groundCircle(g, this.fixedTarget.x, this.fixedTarget.y, 0.22, 12).stroke({ color: COLORS.target, width: 1, pixelLine: true });
+    }
+  }
+
   private dragging: 'target' | 'from' | null = null;
 
   onPointer(kind: 'down' | 'move' | 'up', g: { x: number; y: number }, e: PointerEvent): void {
@@ -217,18 +309,102 @@ export class ShotLab implements Mode {
       this.dragging = null;
       return;
     }
+    if (this.playerOn) {
+      // Точка удару — на своїй половині, ціль — на половині суперника.
+      if (this.dragging === 'target' && g.y < 0) this.fixedTarget = { x: g.x, y: g.y };
+      else if (this.dragging === 'from' && g.y > 0) this.fixedContact = { x: g.x, y: g.y };
+      if (kind === 'down') this.onChange();
+      return;
+    }
     if (this.dragging === 'target') this.setTarget(g.x, g.y);
     else if (this.dragging === 'from') this.setFrom(g.x, g.y);
   }
 
   touchActions(): TouchAction[] {
+    if (this.playerOn)
+      return [
+        { label: `Новий розіграш: ${this.preset.name}`, run: () => this.play(), resume: true },
+        { label: 'Той самий ще раз', run: () => this.play(true), resume: true },
+        { label: `Сповільнення: ${this.labSpeed}×`, run: () => this.cycleSpeed() },
+        { label: `Сценарій: ${this.scenario === 'body' ? 'удар у тіло AI' : 'удар'}`, run: () => this.toggleScenario() },
+      ];
     return [
       { label: `Повторити: ${this.preset.name}`, run: () => this.launch(), resume: true },
       { label: `Прогноз траєкторії: ${this.showPrediction ? 'увімк.' : 'вимк.'}`, run: () => void this.onKey({ code: 'KeyH' } as KeyboardEvent) },
     ];
   }
 
+  private cycleSpeed(): void {
+    this.labSpeed = SPEEDS[(SPEEDS.indexOf(this.labSpeed) + 1) % SPEEDS.length];
+    if (this.playback) this.playback.speed = this.labSpeed;
+    this.onChange();
+  }
+
+  private toggleScenario(): void {
+    this.scenario = this.scenario === 'body' ? 'shot' : 'body';
+    if (this.playerOn) this.play();
+    this.onChange();
+  }
+
+  private togglePause(): void {
+    const pb = this.playback;
+    if (!pb) return;
+    if (pb.done) this.play(true);
+    else pb.paused = !pb.paused;
+    this.onChange();
+  }
+
+  private stepFrame(): void {
+    const pb = this.playback;
+    if (!pb) return;
+    pb.paused = true;
+    pb.stepFrame();
+    this.onChange();
+  }
+
+  private playerKey(e: KeyboardEvent): boolean {
+    switch (e.code) {
+      case 'KeyG':
+        this.setPlayerOn(!this.playerOn);
+        return true;
+    }
+    if (!this.playerOn) return false;
+    switch (e.code) {
+      case 'KeyR':
+        this.play(true);
+        return true;
+      case 'KeyX':
+        this.togglePause();
+        return true;
+      case 'KeyC':
+        this.stepFrame();
+        return true;
+      case 'KeyZ':
+        this.cycleSpeed();
+        return true;
+      case 'KeyA':
+        this.labAutoStop = !this.labAutoStop;
+        if (this.playback) this.playback.autoStop = this.labAutoStop;
+        this.onChange();
+        return true;
+      case 'KeyF':
+        this.hand = this.hand === 'auto' ? 'fh' : this.hand === 'fh' ? 'bh' : 'auto';
+        this.onChange();
+        return true;
+      case 'KeyB':
+        this.toggleScenario();
+        return true;
+      case 'KeyU':
+        this.fixedContact = null;
+        this.fixedTarget = null;
+        this.onChange();
+        return true;
+    }
+    return false;
+  }
+
   onKey(e: KeyboardEvent): boolean {
+    if (this.playerKey(e)) return true;
     const preset = SHOT_PRESETS.find((p) => p.key === e.key);
     if (preset) {
       this.selectPreset(preset);
@@ -254,16 +430,51 @@ export class ShotLab implements Mode {
     return false;
   }
 
+  private playerPanelHtml(): string {
+    const pb = this.playback;
+    const r = pb?.rally;
+    const st = pb?.status();
+    const on = (b: boolean) => (b ? 'увімк.' : 'вимк.');
+    const btn = (act: string, label: string, active = false) => `<button data-act="${act}" class="${active ? 'active' : ''}">${label}</button>`;
+    const gap = this.shoulderGap;
+    const kmh = (v: number) => `${Math.round(v * 3.6)} км/год`;
+    const feedSpeed = r?.robot ? r.frames[r.events.find((e) => e.kind === 'feed')!.step + 1]?.shuttleVel : null;
+    return `
+      <h2>Гравець</h2>
+      <div class="shots lab">
+        ${btn('new', '▶ Новий <kbd>Space</kbd>')}
+        ${btn('same', '↻ Той самий <kbd>R</kbd>')}
+        ${btn('pause', `${pb?.paused || pb?.done ? '▶' : '⏸'} <kbd>X</kbd>`)}
+        ${btn('frame', '⏭ кадр <kbd>C</kbd>')}
+        ${btn('speed', `${this.labSpeed}× <kbd>Z</kbd>`, this.labSpeed < 1)}
+        ${btn('stop', `автостоп у контакті: ${on(this.labAutoStop)} <kbd>A</kbd>`, this.labAutoStop)}
+        ${btn('hand', `бік: ${HAND_LABEL[this.hand]} <kbd>F</kbd>`, this.hand !== 'auto')}
+        ${btn('scenario', `сценарій: ${this.scenario === 'body' ? 'удар у тіло AI' : 'удар'} <kbd>B</kbd>`, this.scenario === 'body')}
+        ${btn('unlock', `🎲 скинути фіксації <kbd>U</kbd>`, !!(this.fixedContact || this.fixedTarget))}
+        ${btn('player', `гравець: ${on(this.playerOn)} <kbd>G</kbd>`, this.playerOn)}
+      </div>
+      <dl class="stats">
+        <dt>Seed</dt><dd>${r ? r.opts.seed : '—'}</dd>
+        <dt>Удар</dt><dd>${r ? `${SHOT_NAMES[r.shot]} · ${r.forehand ? 'forehand' : 'backhand'}` : '—'}</dd>
+        <dt>Подача робота</dt><dd>${feedSpeed ? kmh(Math.hypot(feedSpeed.x, feedSpeed.y, feedSpeed.z)) : '—'}${r?.feedSlowed ? ' <span class="warn">(сповільнена)</span>' : ''}</dd>
+        <dt>Висота контакту</dt><dd>${fmt(r?.contact.z, 2, ' м')}</dd>
+        <dt>Плече→волан</dt><dd class="${gap !== null && gap > ARM_AND_RACKET + 0.02 ? 'bad' : ''}">${fmt(gap, 2, ' м')} / ${ARM_AND_RACKET.toFixed(2)}</dd>
+        <dt>Позиція тіла</dt><dd>${r ? `${Math.round((1 - r.positionError) * 100)}%${r.inReach ? '' : ' <span class="bad">поза досяжністю</span>'}` : '—'}</dd>
+        <dt>Час</dt><dd>${st ? `${st.time.toFixed(3)} с · до контакту ${st.toContact.toFixed(3)} с` : '—'}</dd>
+        <dt>Замах</dt><dd>${st?.swing ?? '—'}</dd>
+        <dt>Ноги</dt><dd>${st?.mode ?? '—'}</dd>
+        <dt>Виліт</dt><dd>${r ? kmh(r.outSpeed) : '—'}</dd>
+        <dt>Результат</dt><dd>${r?.opts.scenario === 'body' ? (r.bodyVerdict && pb!.frame >= Math.max(...r.events.map((e) => e.step)) ? VERDICT[r.bodyVerdict] : '…') : outcomeLabel(r?.outcome ?? null)}</dd>
+      </dl>`;
+  }
+
   panelHtml(): string {
+    if (this.playerOn) return this.playerPanelHtml() + this.shotsHtml() + this.playerKeysHtml();
     const s = this.stats;
     const unreachable = s && s.error > 0.1;
     return `
-      <h2>Удари</h2>
-      <div class="shots">
-        ${SHOT_PRESETS.map(
-          (p) => `<button data-id="${p.id}" class="${p.id === this.preset.id ? 'active' : ''}"><kbd>${p.key}</kbd>${p.name}</button>`,
-        ).join('')}
-      </div>
+      ${this.shotsHtml()}
+      <p><button data-act="player">гравець: вимк. <kbd>G</kbd></button></p>
       <h2>Прогноз</h2>
       <dl class="stats">
         <dt>Початкова швидкість</dt><dd>${s ? `${fmt(kmh(s.speed), 0)} км/год` : '—'}</dd>
@@ -289,8 +500,44 @@ export class ShotLab implements Mode {
       </ul>`;
   }
 
+  private shotsHtml(): string {
+    return `
+      <h2>Удари</h2>
+      <div class="shots">
+        ${SHOT_PRESETS.map(
+          (p) => `<button data-id="${p.id}" class="${p.id === this.preset.id ? 'active' : ''}"><kbd>${p.key}</kbd>${p.name}</button>`,
+        ).join('')}
+      </div>`;
+  }
+
+  private playerKeysHtml(): string {
+    return `
+      <h2>Керування</h2>
+      <ul class="keys">
+        <li><kbd>1</kbd>…<kbd>-</kbd> вибрати удар і розіграти</li>
+        <li>ЛКМ на половині суперника — зафіксувати ціль</li>
+        <li>Shift+ЛКМ або ПКМ на своїй половині — зафіксувати точку удару</li>
+        <li><kbd>X</kbd> пауза · <kbd>C</kbd> кадр уперед · <kbd>Z</kbd> швидкість</li>
+      </ul>`;
+  }
+
   bindPanel(panel: HTMLElement): void {
-    panel.querySelectorAll<HTMLButtonElement>('.shots button').forEach((b) =>
+    const acts: Record<string, () => void> = {
+      new: () => this.play(),
+      same: () => this.play(true),
+      pause: () => this.togglePause(),
+      frame: () => this.stepFrame(),
+      speed: () => this.cycleSpeed(),
+      stop: () => void this.playerKey({ code: 'KeyA' } as KeyboardEvent),
+      hand: () => void this.playerKey({ code: 'KeyF' } as KeyboardEvent),
+      scenario: () => this.toggleScenario(),
+      unlock: () => void this.playerKey({ code: 'KeyU' } as KeyboardEvent),
+      player: () => this.setPlayerOn(!this.playerOn),
+    };
+    panel.querySelectorAll<HTMLButtonElement>('button[data-act]').forEach((b) =>
+      b.addEventListener('click', () => acts[b.dataset.act!]?.()),
+    );
+    panel.querySelectorAll<HTMLButtonElement>('.shots button[data-id]').forEach((b) =>
       b.addEventListener('click', () => {
         this.selectPreset(SHOT_PRESETS.find((p) => p.id === b.dataset.id)!);
         this.launch();
@@ -299,6 +546,7 @@ export class ShotLab implements Mode {
   }
 
   cameraPoints() {
+    if (this.playback) return this.playback.cameraPoints();
     const s = this.shuttle;
     return s.phase === 'flight' ? [s.pos, lookAhead(s.pos, s.vel)] : [];
   }

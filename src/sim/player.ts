@@ -83,6 +83,8 @@ export const PLAYER = {
   lowZ: 0.25,
   lungeLowZ: 0.05,
   bodyRadius: 0.25,
+  /** Пів-глибина тулуба: волан ближче до центру тіла вже не перехопити замахом. */
+  torsoDepth: 0.1,
 } as const;
 
 export function createPlayer(side: Side): PlayerState {

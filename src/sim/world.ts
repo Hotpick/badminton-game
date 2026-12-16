@@ -139,11 +139,15 @@ export class World {
   }
 
   /** Решта траєкторії поточного польоту: [час, позиція]. Порожньо, якщо волан не летить. */
-  futurePath(): { t: number; pos: Vec3 }[] {
+  futurePath(horizon = Infinity): { t: number; pos: Vec3 }[] {
     if (this.shuttle.phase !== 'flight' || this.bodyHit) return [];
     const k0 = Math.max(0, Math.round((this.time - this.pathT0) / SIM_DT));
     const out: { t: number; pos: Vec3 }[] = [];
-    for (let k = k0; k < this.path.length; k++) out.push({ t: this.pathT0 + k * SIM_DT, pos: this.path[k] });
+    for (let k = k0; k < this.path.length; k++) {
+      const t = this.pathT0 + k * SIM_DT;
+      if (t > this.time + horizon) break;
+      out.push({ t, pos: this.path[k] });
+    }
     return out;
   }
   /** Хто подає (гравець тримає волан у руці) — null, якщо волан у грі. */
@@ -226,6 +230,12 @@ export class World {
     for (const p of this.players) {
       if (p.side === this.lastHitter || s.pos.y * p.side <= 0) continue;
       const d = Math.hypot(s.pos.x - p.pos.x, s.pos.y - p.pos.y);
+      // Замах ще може встигнути: волан перед тулубом береться ракеткою, а не тілом.
+      // Тілом рахуємо, лише коли волан дійшов до самого тулуба.
+      const sw = p.swing;
+      const ready = sw !== null && !sw.contacted && sw.phase !== 'recover';
+      const forward = -p.side * (s.pos.y - p.pos.y);
+      if (ready && forward > PLAYER.torsoDepth) continue;
       if (d <= PLAYER.bodyRadius && s.pos.z >= p.z + 0.1 && s.pos.z <= p.z + 1.75) {
         this.bodyHit = true;
         this.events.push({ type: 'body', side: p.side, pos: clone(s.pos) });
@@ -351,6 +361,7 @@ export class World {
     } else {
       const s = this.shuttle;
       if (s.phase !== 'flight' || this.lastHitter === p.side) return;
+      if (this.bodyHit) return; // волан уже влучив у тіло — розіграш закінчено
       if (s.pos.y * p.side <= 0) return; // ще не перелетів сітку
       if (!inReach(p, s.pos)) return;
       contact = clone(s.pos);
