@@ -289,9 +289,10 @@ export class HitDrill implements Mode {
     const s = this.world.shuttle;
     const pos = s.phase === 'flight' ? lerp(s.prevPos, s.pos, alpha) : s.pos;
     const visible = s.phase !== 'idle' || this.world.server !== null;
-    this.playerView.update(this.world.players[0], alpha, visible ? pos : null, this.world.server === 1);
-    this.robotView.update(this.feederPose(), alpha, visible ? pos : null, false);
-    this.shuttleView.update(pos, s.vel, visible);
+    const playerShuttle = this.playerView.update(this.world.players[0], alpha, visible ? pos : null, this.world.server === 1);
+    const robotShuttle = this.robotView.update(this.feederPose(), alpha, visible ? pos : null, false);
+    const contactShuttle = this.world.lastHitter === 1 ? playerShuttle : robotShuttle;
+    this.shuttleView.update(s.phase === 'flight' ? contactShuttle ?? pos : pos, s.vel, visible);
     this.drawOverlay();
   }
 

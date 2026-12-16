@@ -259,11 +259,13 @@ export class MatchMode implements Mode {
     const s = this.world.shuttle;
     const pos = s.phase === 'flight' ? lerp(s.prevPos, s.pos, alpha) : s.pos;
     const visible = s.phase !== 'idle' || this.world.server !== null;
+    let shuttlePos = pos;
     this.views.forEach((view, i) => {
       const p = this.world.players[i];
-      view.update(p, alpha, visible ? pos : null, this.world.server === p.side);
+      const contactShuttle = view.update(p, alpha, visible ? pos : null, this.world.server === p.side);
+      if (s.phase === 'flight' && p.side === this.world.lastHitter && contactShuttle) shuttlePos = contactShuttle;
     });
-    this.shuttleView.update(pos, s.vel, visible);
+    this.shuttleView.update(shuttlePos, s.vel, visible);
 
     const g = this.overlay;
     g.clear();

@@ -4,6 +4,7 @@ import type { ShotType } from '../sim/shots';
 import type { Vec3 } from '../sim/vec3';
 import { SIM_DT } from '../sim/constants';
 import { AthletePose } from './athletePose';
+import { contactFramePosition } from './contactFrame';
 import { paintAthlete } from './paintAthlete';
 import { COLORS, groundCircle, pxPerMeter, toScreen } from './view';
 
@@ -32,7 +33,7 @@ export class PlayerView {
   }
 
   private readonly skeleton = new AthletePose();
-  private hit?: { point: Vec3; shot: ShotType; forehand: boolean; at: number; firstFrame?: number };
+  private hit?: { point: Vec3; shot: ShotType; forehand: boolean; at: number; firstFrame?: number; firstShuttle?: Vec3 };
   private reaction?: { won: boolean; at: number };
   private trail: { x: number; y: number; at: number }[] = [];
   private dust?: { x: number; y: number; at: number };
@@ -46,7 +47,7 @@ export class PlayerView {
     this.reaction = { won, at: p.time };
   }
 
-  update(p: PlayerState, alpha: number, shuttle: Vec3 | null, serving: boolean): void {
+  update(p: PlayerState, alpha: number, shuttle: Vec3 | null, serving: boolean): Vec3 | null {
     const x = p.prevPos.x + (p.pos.x - p.prevPos.x) * alpha;
     const y = p.prevPos.y + (p.pos.y - p.prevPos.y) * alpha;
     const z = p.prevZ + (p.z - p.prevZ) * alpha;
@@ -81,10 +82,16 @@ export class PlayerView {
     if (this.hit && now - (this.hit.firstFrame ?? this.hit.at) > 0.45) this.hit = undefined;
     if (this.reaction && now - this.reaction.at > 1.75) this.reaction = undefined;
     // Start the visual follow-through on the frame that actually shows contact.
-    if (this.hit) this.hit.firstFrame ??= now;
+    if (this.hit && this.hit.firstFrame === undefined) {
+      this.hit.firstFrame = now;
+      if (shuttle) this.hit.firstShuttle = { ...shuttle };
+    }
     const hit = this.hit ? { ...this.hit, age: Math.max(0, now - (this.hit.firstFrame ?? this.hit.at)) } : null;
+    const contactShuttle = hit && shuttle && hit.firstShuttle
+      ? contactFramePosition(shuttle, hit.point, hit.firstShuttle, hit.age)
+      : null;
     const reaction = this.reaction ? { won: this.reaction.won, age: Math.max(0, now - this.reaction.at) } : null;
-    const pose = this.skeleton.sample(p, alpha, shuttle, serving, hit, reaction);
+    const pose = this.skeleton.sample(p, alpha, contactShuttle ?? shuttle, serving, hit, reaction);
     const b = this.body;
     b.clear();
 
@@ -125,5 +132,6 @@ export class PlayerView {
           .stroke({ width: 0.9, color: 0xfff6bd, alpha: 1 - t });
       }
     }
+    return contactShuttle;
   }
 }
