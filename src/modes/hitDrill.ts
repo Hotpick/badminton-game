@@ -430,7 +430,7 @@ export class HitDrill implements Mode {
         <li><kbd>I</kbd> Плаский: attacking clear, drive, push</li>
         <li>Утримуй — сила, відпусти — удар. Відпускай, коли волан підлітає до ракетки</li>
         <li><kbd>U</kbd> slice (з drop над головою) · <kbd>O</kbd> обман (затримка удару)</li>
-        <li><kbd>Space</kbd> split-step · <kbd>Shift</kbd> випад / стрибок (jump smash)</li>
+        <li><kbd>Space</kbd> split-step · <kbd>Shift</kbd> стрибок (jump smash) · випад робить кнопка удару сама</li>
         <li><kbd>V</kbd> зона досяжності</li>
       </ul>
       <p class="sub">Геймпад: A/B/X/Y — удари, LB slice, RB обман, RT split-step, LT стрибок.</p>`;

@@ -47,7 +47,7 @@ it('keeps legs and pelvis continuous through real AI rallies', () => {
     for (let t = 0; t < 40; t += SIM_DT) {
       const inputs: [ReturnType<AiPlayer["poll"]>, ReturnType<AiPlayer["poll"]>] = [ais[0].poll(), ais[1].poll()];
       if (ended >= 0)
-        for (const i of inputs) Object.assign(i, { shotPressed: null, move: { x: 0, y: 0 }, explosive: false, explosivePressed: false });
+        for (const i of inputs) Object.assign(i, { shotPressed: null, move: { x: 0, y: 0 }, explosive: false, explosivePressed: false, lungePressed: false });
       w.step(inputs);
       for (const e of w.drainEvents()) {
         if (e.type === 'contact') {

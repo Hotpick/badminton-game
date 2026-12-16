@@ -29,7 +29,8 @@ function audit(side: Side, stride: number, cases: Sequence[], directions: number
         if (tick >= 8 && tick <= (lunge ? launch : 119) && !(sequence === 'lunge' && tick < launch)) {
           input.move = { x: Math.sin(rad) * side * speed, y: -Math.cos(rad) * side * speed };
         }
-        input.explosivePressed = (lunge || sequence === 'jump') && tick === launch;
+        input.lungePressed = lunge && tick === launch;
+        input.explosivePressed = sequence === 'jump' && tick === launch;
         input.splitPressed = sequence === 'split' && tick === launch;
         stepPlayer(p, input, { autoReturn: false });
         if (tick % stride !== 0) continue;
@@ -133,7 +134,7 @@ it('preserves supports under interpolation, pause, and automatic recovery', () =
     if (tick < 66) input.move = { x: -1, y: 1 };
     if (tick === 134) {
       input.move = { x: 0.8, y: -1 };
-      input.explosivePressed = true;
+      input.lungePressed = true;
     }
     stepPlayer(p, input, { autoReturn: true });
     for (const alpha of [0.2, 0.85]) {

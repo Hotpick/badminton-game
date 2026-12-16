@@ -182,8 +182,7 @@ export class AiPlayer implements Controller {
 
     // Випад, якщо не встигаємо добігти до низького волана; стрибок — для смешу з місця.
     if (me.mode === 'ground' && dist > 0.55 && dist < 1.6 && left < 0.32 && left > 0.1 && plan.contact.z < 1.7) {
-      input.explosivePressed = true;
-      input.explosive = true;
+      input.lungePressed = true;
       const d = Math.max(dist, 1e-6);
       input.move = { x: (plan.stand.x - me.pos.x) / d, y: (plan.stand.y - me.pos.y) / d };
     } else if (c.jump && me.mode === 'ground' && dist < 0.35 && left < 0.34 && left > 0.26) {

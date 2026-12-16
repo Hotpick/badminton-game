@@ -18,6 +18,17 @@ import {
 import { ShuttleState, createShuttle, launchShuttle, stepShuttle } from './shuttle';
 import { SWING, stepSwing } from './swing';
 import { predictFlight } from './trajectory';
+
+/**
+ * Авто-випад з кнопки удару. Стопа в анімації стає на ~0.25 с випаду, і контакт має бути тоді ж
+ * (racket first, `reports/Випад і досяжність у бадмінтоні.md`).
+ */
+export const AUTO_LUNGE = {
+  /** Ранній випад стартує, коли до контакту лишилося не більше, с. */
+  lead: 0.26,
+  /** Раніше цього від старту випаду контакт іде ще в повітрі — беремо лише, якщо пізніше не дістати, с. */
+  plant: 0.2,
+} as const;
 import { Vec3, clone } from './vec3';
 
 /**
@@ -195,7 +206,7 @@ export class World {
       if (!box) this.autoSplitStep(i as 0 | 1);
       const held = box ? { x: p.pos.x, y: p.pos.y } : null;
       // До подачі ноги стоять: ні кроків, ні стрибка/випаду.
-      stepPlayer(p, box ? { ...input, move: { x: 0, y: 0 }, explosive: false, explosivePressed: false } : input, this.assist[i]);
+      stepPlayer(p, box ? { ...input, move: { x: 0, y: 0 }, explosive: false, explosivePressed: false, lungePressed: false } : input, this.assist[i]);
       if (box && held) {
         const m = 0.3; // з запасом на ширину стопи — не стояти на лінії
         p.pos.x = Math.min(box.xMax - m, Math.max(box.xMin + m, held.x));
@@ -254,14 +265,19 @@ export class World {
     const phaseBefore = p.swing?.phase;
     const r = stepSwing(p.swing, input, this.time);
     p.swing = r.swing;
-    if (phaseBefore === 'charge' && p.swing?.phase === 'swing') this.autoLunge(i);
+    const lead = SWING.windowEnd + (p.swing?.deception ? SWING.deceptionDelay : 0) + SIM_DT;
+    // Запасний пізній випад: замах уже почався, а ранній не спрацював (короткий тап).
+    if (phaseBefore === 'charge' && p.swing?.phase === 'swing') this.autoLunge(i, lead, lead);
+    // Ранній: під час заряду, щоб стопа стала в момент контакту.
+    else if (p.swing?.phase === 'charge') this.autoLunge(i, AUTO_LUNGE.lead, AUTO_LUNGE.lead + lead);
     if (r.event === 'start' && p.swing) {
       this.updateStroke(i);
       this.events.push({ type: 'swing', side: p.side });
     }
     if (p.swing?.phase === 'charge' && p.swing.swingAt === null) this.updateStroke(i);
     if (r.event === 'release' && p.swing) {
-      this.idealTime[i] = this.findIdealTime(p);
+      // Стоячи не дістати — ідеал там, де дістане (вже почалий чи ще запланований) випад.
+      this.idealTime[i] = this.findIdealTime(p) ?? this.lungePlan(i, AUTO_LUNGE.lead + lead)?.t ?? null;
       const ideal = this.idealTime[i];
       // Асист таймінгу: якщо відпустив зарано — замах чекає до ідеального моменту.
       if (this.assist[i].autoTiming && ideal !== null && ideal - 0.02 > this.time) p.swing.swingAt = ideal - 0.02;
@@ -270,19 +286,34 @@ export class World {
   }
 
   /**
-   * Авто-випад: замах почався, а волан у вікні контакту стоячи не дістати — але дістати випадом.
-   * Тоді кнопка удару сама робить випад до волана (як «running shot» в іграх і «racket first» у спорті:
-   * рука вже витягнута, нога стає в момент удару). Ціна — баланс і відновлення випаду.
+   * Авто-випад: волан стоячи не дістати, а випадом — дістати. Тоді кнопка удару сама робить випад
+   * до волана (як «running shot» в іграх і «racket first» у спорті: рука вже витягнута, стопа стає
+   * в момент удару). Стартує, коли до контакту лишилося не більше `lead`; ціна — баланс і відновлення.
    */
-  private autoLunge(i: 0 | 1): void {
+  private autoLunge(i: 0 | 1, lead: number, horizon: number): void {
     const p = this.players[i];
-    const sw = p.swing;
-    if (!sw || this.server !== null || this.confine[i]) return;
     if (p.mode !== 'ground' && p.mode !== 'recover') return;
-    if (this.shuttle.phase !== 'flight' || this.lastHitter === p.side) return;
-    const horizon = SWING.windowEnd + (sw.deception ? SWING.deceptionDelay : 0) + SIM_DT;
-    const win = this.futurePath().filter((c) => c.t <= this.time + horizon && c.pos.y * p.side > 0);
-    if (!win.length || win.some((c) => inReach(p, c.pos))) return;
+    const plan = this.lungePlan(i, horizon);
+    if (plan?.dir && plan.t - this.time <= lead) startLunge(p, plan.dir);
+  }
+
+  /**
+   * Коли (і в якому напрямку) випад дістане волан у межах `horizon`. Для гравця, що вже у випаді,
+   * `dir` — null, а `t` — коли цей випад дістане. Null, якщо стоячи і так дістати або випад не допоможе.
+   */
+  private lungePlan(i: 0 | 1, horizon: number): { dir: { x: number; y: number } | null; t: number } | null {
+    const p = this.players[i];
+    if (!p.swing || this.server !== null || this.confine[i]) return null;
+    if (this.shuttle.phase !== 'flight' || this.lastHitter === p.side) return null;
+    const lunging = p.mode === 'lunge' || (p.mode === 'recover' && p.modeDuration === PLAYER.lungeRecover);
+    if (!lunging && p.mode !== 'ground' && p.mode !== 'recover') return null;
+    const win = this.futurePath(horizon).filter((c) => c.pos.y * p.side > 0);
+    if (!win.length) return null;
+    if (lunging) {
+      const t = this.ghostReach(i, null, win);
+      return t === null ? null : { dir: null, t };
+    }
+    if (win.some((c) => inReach(p, c.pos))) return null;
     // Напрямки — на точки вікна, вищі першими (брати волан якомога вище).
     const targets = [...win].sort((a, b) => b.pos.z - a.pos.z);
     for (let k = 0; k < targets.length; k += 3) {
@@ -291,21 +322,31 @@ export class World {
       const d = Math.hypot(dx, dy);
       if (d < 1e-6 || -p.side * dy < -0.3 * d) continue; // назад не випадають
       const dir = { x: dx / d, y: dy / d };
-      const ghost = structuredClone(p);
-      ghost.swing = null;
-      startLunge(ghost, dir);
-      let t = this.time;
-      for (const c of win) {
-        while (t < c.t - 1e-9) {
-          stepPlayer(ghost, emptyInput(), this.assist[i]);
-          t += SIM_DT;
-        }
-        if (inReach(ghost, c.pos)) {
-          startLunge(p, dir);
-          return;
-        }
-      }
+      const t = this.ghostReach(i, dir, win);
+      if (t !== null) return { dir, t };
     }
+    return null;
+  }
+
+  /** Прогнати копію гравця (з новим випадом у `dir` або як є) і знайти, коли волан у досяжності. */
+  private ghostReach(i: 0 | 1, dir: { x: number; y: number } | null, win: { t: number; pos: Vec3 }[]): number | null {
+    const ghost = structuredClone(this.players[i]);
+    ghost.swing = null;
+    if (dir) startLunge(ghost, dir);
+    // Новий випад: контакт до опори стопи — лише якщо пізніше вже не дістати.
+    const plant = dir ? this.time + AUTO_LUNGE.plant : -Infinity;
+    let first: number | null = null;
+    let t = this.time;
+    for (const c of win) {
+      while (t < c.t - 1e-9) {
+        stepPlayer(ghost, emptyInput(), this.assist[i]);
+        t += SIM_DT;
+      }
+      if (!inReach(ghost, c.pos)) continue;
+      first ??= c.t;
+      if (c.t >= plant) return c.t;
+    }
+    return first;
   }
 
   /** Тип замаху з прогнозу: на якій висоті волан пройде через зону досяжності. */

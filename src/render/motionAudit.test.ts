@@ -79,9 +79,11 @@ it('checks continuous movement through preparation, impact and recovery', () => 
           for (let tick = 0; tick <= 144; tick += 2) {
             const input = emptyInput();
             if (dir !== null && tick <= 36) input.move = { x: side * Math.sin(rad), y: -side * Math.cos(rad) };
-            input.explosivePressed = jump ? tick === 24 : !rear && dir !== null && tick === 36;
+            input.explosivePressed = jump && tick === 24;
+            input.lungePressed = !jump && !rear && dir !== null && tick === 36;
             stepPlayer(p, input, { autoReturn: false });
             input.explosivePressed = false;
+            input.lungePressed = false;
             stepPlayer(p, input, { autoReturn: false });
             if (tick <= 60)
               point = v3(
@@ -180,7 +182,7 @@ it.each([1, -1] as const)('checks empty lunges and misses on side %i', (side) =>
       for (let tick = 0; tick <= 108; tick += 2) {
         const input = emptyInput();
         if (tick === 8) {
-          input.explosivePressed = true;
+          input.lungePressed = true;
           input.move = { x: side * Math.sin(rad), y: -side * Math.cos(rad) };
         }
         stepPlayer(p, input, { autoReturn: false });

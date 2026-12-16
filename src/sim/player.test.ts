@@ -87,13 +87,13 @@ describe('split-step', () => {
   });
 });
 
-describe('explosive moves', () => {
-  it('moving forward + explosive = lunge that extends reach, then a recovery', () => {
+describe('lunge and jump', () => {
+  it('scripted lunge extends reach, then a recovery', () => {
     const p = createPlayer(1);
     p.pos = { x: 0, y: 2.5 };
     const far = v3(0, 0.9, 0.5);
     expect(inReach(p, far)).toBe(false);
-    stepPlayer(p, { ...hold(0, -1), explosivePressed: true }, noAssist);
+    stepPlayer(p, { ...hold(0, -1), lungePressed: true }, noAssist);
     expect(p.mode).toBe('lunge');
     let reached = false;
     for (let t = 0; t < 0.4; t += SIM_DT) {
@@ -105,7 +105,7 @@ describe('explosive moves', () => {
     expect(p.balance).toBeLessThan(1);
   });
 
-  it('standing + explosive = jump of ~0.45 m that raises overhead reach', () => {
+  it('jump button = jump of ~0.45 m that raises overhead reach', () => {
     const p = createPlayer(1);
     const high = v3(0, p.pos.y, 3.1);
     expect(inReach(p, high)).toBe(false);

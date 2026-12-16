@@ -13,7 +13,7 @@ describe.each([1, -1] as const)('athlete on side %i', side => {
       const low = /lift|net|block/.test(shot);
       const high = /smash|drop|clear|slice/.test(shot);
       if (low) {
-        const input = { ...emptyInput(), explosivePressed: true, move: { x: 0, y: -side } };
+        const input = { ...emptyInput(), lungePressed: true, move: { x: 0, y: -side } };
         for (let i = 0; i < 21; i++) stepPlayer(p, input, { autoReturn: false });
         expect(p.mode).toBe('lunge');
       }
@@ -36,7 +36,7 @@ describe.each([1, -1] as const)('athlete on side %i', side => {
     for (let tick = 0; tick <= 43; tick++) {
       const input = emptyInput();
       input.move = { x: 0.8 * side, y: -0.6 * side };
-      input.explosivePressed = tick === 2;
+      input.lungePressed = tick === 2;
       stepPlayer(player, input, { autoReturn: false });
       poses.push(model.sample(player, 1, null, false, null, null));
     }
@@ -52,7 +52,8 @@ describe.each([1, -1] as const)('athlete on side %i', side => {
     for (let tick = 0; tick < 320; tick++) {
       const input = emptyInput();
       input.splitPressed = tick === 0;
-      input.explosivePressed = tick === 50 || tick === 210;
+      input.explosivePressed = tick === 50;
+      input.lungePressed = tick === 210;
       if (tick >= 130 && tick < 225) input.move.x = tick < 180 ? 1 : -1;
       stepPlayer(p, input, { autoReturn: false });
       const pose = model.sample(p, 0.5, null, false, null, null);
@@ -93,7 +94,7 @@ describe.each([1, -1] as const)('footwork on side %i', side => {
     const model = new AthletePose();
     const frames = Array.from({ length: 85 }, (_, i) => {
       const input = emptyInput();
-      input.explosivePressed = i === 0;
+      input.lungePressed = i === 0;
       if (!i) input.move = { x, y: -side * (x ? 0.25 : 1) };
       stepPlayer(p, input, { autoReturn: false });
       return model.sample(p, 1, null, false, null, null);
@@ -191,7 +192,7 @@ describe.each([1, -1] as const)('free arm on side %i', side => {
     const model = new AthletePose();
     for (let tick = 0; tick < 85; tick++) {
       const input = emptyInput();
-      input.explosivePressed = tick === 0;
+      input.lungePressed = tick === 0;
       if (!tick) input.move = { x: -side, y: -forward * side };
       stepPlayer(p, input, { autoReturn: false });
       const point = v3(p.pos.x - 0.7 * side, p.pos.y - 0.4 * side, 0.35);

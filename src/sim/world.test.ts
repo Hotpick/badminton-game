@@ -6,7 +6,7 @@ import { serviceBox } from './rules';
 import { AI_LEVELS, AiPlayer } from '../ai/aiPlayer';
 import { solveAngleForSpeed, solveForApex } from './trajectory';
 import { v3 } from './vec3';
-import { World } from './world';
+import { AUTO_LUNGE, World } from './world';
 
 describe('world', () => {
   it('a smash at a standing player hits the body', () => {
@@ -52,6 +52,42 @@ describe('world', () => {
       expect(pressed).toBe(true);
       expect(contact).toBe(autoLunge);
     }
+  });
+
+  it.each([true, false])('charged hit button lunges early so the foot lands at contact (auto timing %s)', (autoTiming) => {
+    const w = new World();
+    w.assist[0].autoTiming = autoTiming;
+    const me = w.players[0];
+    me.pos = { x: 0, y: 3.6 };
+    const from = v3(0, -3, 2.5);
+    w.launch(from, solveForApex(from, { x: 0, y: 1.6 }, 3.2)!.vel, -1);
+    let held = false;
+    let lungeAt = -1;
+    let contactAt = -1;
+    for (let t = 0; t < 3 && contactAt < 0; t += SIM_DT) {
+      const s = w.shuttle.pos;
+      const press = !held && s.y > 0;
+      if (press) held = true;
+      // Без асиста відпускаємо з запасом після старту випаду — гравець сам «ловить» момент.
+      const hold = held && (lungeAt < 0 || w.time < lungeAt + (autoTiming ? 0 : 0.12));
+      const input = { ...emptyInput(), shot: { ...emptyInput().shot, soft: hold }, shotPressed: press ? ('soft' as const) : null };
+      w.step([input, null]);
+      if (lungeAt < 0 && me.mode === 'lunge') lungeAt = w.time;
+      if (w.drainEvents().some((e) => e.type === 'contact' && e.side === 1)) contactAt = w.time;
+    }
+    expect(lungeAt).toBeGreaterThan(0);
+    expect(contactAt).toBeGreaterThan(0);
+    // Опора стопи у випаді — ~0.25 с; контакт не раніше за неї і не набагато пізніше.
+    expect(contactAt - lungeAt).toBeGreaterThanOrEqual(AUTO_LUNGE.plant - 1e-9);
+    expect(contactAt - lungeAt).toBeLessThanOrEqual(AUTO_LUNGE.lead + 0.05);
+  });
+
+  it('jump button never lunges, even when moving forward', () => {
+    const w = new World();
+    const me = w.players[0];
+    me.pos = { x: 0, y: 3.6 };
+    w.step([{ ...emptyInput(), move: { x: 0, y: -1 }, explosive: true, explosivePressed: true }, null]);
+    expect(me.mode).toBe('jump');
   });
 
   it('freezes a player in the service court before the serve', () => {

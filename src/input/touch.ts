@@ -3,7 +3,7 @@ import { Controller, PlayerInput, SHOT_FAMILIES, ShotFamily, clampUnit, noShots 
 
 /**
  * Сенсорне керування (docs/DESIGN.md → «Телефон»): плаваючий джойстик у лівій половині екрана,
- * чотири кнопки ударів ромбом праворуч (як I/J/K/L на клавіатурі) і стрибок/випад.
+ * чотири кнопки ударів ромбом праворуч (як I/J/K/L на клавіатурі) і стрибок (випад робить кнопка удару сама).
  * Удар — як на клавіатурі: натиск → замах, утримання = сила (кільце навколо кнопки), відпуск = контакт.
  * Split-step і slice/обман на телефоні не мають кнопок (split робить асист).
  */
@@ -53,7 +53,7 @@ class TouchPad {
       <div class="shot-pad">
         ${SHOT_FAMILIES.map((f) => `<button data-act="${f}" class="shot ${FAMILY_UI[f].slot} ${f}"><span>${FAMILY_UI[f].label}</span></button>`).join('')}
       </div>
-      <button data-act="explosive" class="explosive"><span>Стрибок<br>випад</span></button>`;
+      <button data-act="explosive" class="explosive"><span>Стрибок</span></button>`;
     this.zone = this.el.querySelector('.stick-zone')!;
     this.base = this.el.querySelector('.stick-base')!;
     this.knob = this.el.querySelector('.stick-knob')!;

@@ -266,8 +266,10 @@ function autopilot(p: PlayerState, plan: Plan, step: number): PlayerInput {
     }
   }
   if (!contacted && Math.abs(t - finalAt) < SIM_DT / 2) {
-    input.explosivePressed = true;
+    if (plan.final === 'jump') input.explosivePressed = true;
+    // Лабораторія ставить рух без World, тож авто-випад тут скриптований — з тим самим випередженням.
     if (plan.final === 'lunge') {
+      input.lungePressed = true;
       const dx = plan.contact.x - p.pos.x;
       const dy = plan.contact.y - p.pos.y;
       const n = Math.hypot(dx, dy) || 1;

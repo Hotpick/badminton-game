@@ -188,6 +188,7 @@ export class MatchMode implements Mode {
         i.move = { x: 0, y: 0 };
         i.explosive = false;
         i.explosivePressed = false;
+        i.lungePressed = false;
       }
     }
     this.world.step(inputs);
@@ -341,7 +342,7 @@ ${this.config.p1Ai ? '' : `
       <h2>Керування</h2>
       <ul class="keys">
         <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> рух / приціл · <kbd>J</kbd><kbd>K</kbd><kbd>L</kbd><kbd>I</kbd> удари</li>
-        <li><kbd>U</kbd> slice · <kbd>O</kbd> обман · <kbd>Space</kbd> split-step · <kbd>Shift</kbd> випад/стрибок</li>
+        <li><kbd>U</kbd> slice · <kbd>O</kbd> обман · <kbd>Space</kbd> split-step · <kbd>Shift</kbd> стрибок · випад — сам з удару</li>
         <li><kbd>M</kbd> меню · <kbd>Esc</kbd> пауза</li>
       </ul>`}`;
   }

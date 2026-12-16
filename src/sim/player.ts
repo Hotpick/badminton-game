@@ -143,7 +143,7 @@ export function requestSplit(p: PlayerState): boolean {
   return true;
 }
 
-/** Випад у напрямку `dir` (одиничний вектор). Кнопкою Shift/LT або автоматично з кнопки удару. */
+/** Випад у напрямку `dir` (одиничний вектор). Гравцю — автоматично з кнопки удару; AI і тестам — `lungePressed`. */
 export function startLunge(p: PlayerState, dir: { x: number; y: number }): void {
   p.lungeDir = dir;
   const along = p.vel.x * dir.x + p.vel.y * dir.y;
@@ -153,21 +153,18 @@ export function startLunge(p: PlayerState, dir: { x: number; y: number }): void 
   setMode(p, 'lunge', PLAYER.lungeTime);
 }
 
-/**
- * Кнопка «вибуховий рух» контекстна:
- * рух уперед або вбік → випад, стоїш чи рухаєшся назад → стрибок (scissor/jump smash).
- */
-function explosive(p: PlayerState, input: PlayerInput): void {
+/** Кнопка стрибка (Shift/LT): стрибок на місці або з розбігу (scissor/jump smash). Випад — з кнопки удару. */
+function jump(p: PlayerState): void {
+  p.vz = PLAYER.jumpVz;
+  p.vel = { x: p.vel.x * 0.9, y: p.vel.y * 0.9 };
+  setMode(p, 'jump');
+}
+
+/** Скриптований випад у напрямку стіку (якщо стік не натиснуто — нічого). */
+function scriptedLunge(p: PlayerState, input: PlayerInput): void {
   const m = input.move;
   const mag = Math.hypot(m.x, m.y);
-  const r = relative(p, mag > 0 ? { x: m.x / mag, y: m.y / mag } : { x: 0, y: 0 });
-  if (mag > 0.5 && r.fwd > -0.3) {
-    startLunge(p, { x: m.x / mag, y: m.y / mag });
-  } else {
-    p.vz = PLAYER.jumpVz;
-    p.vel = { x: p.vel.x * 0.9, y: p.vel.y * 0.9 };
-    setMode(p, 'jump');
-  }
+  if (mag > 0.5) startLunge(p, { x: m.x / mag, y: m.y / mag });
 }
 
 function approach(p: PlayerState, target: { x: number; y: number }, accel: number, brake: number, dt: number): void {
@@ -194,7 +191,8 @@ export function stepPlayer(p: PlayerState, input: PlayerInput, assist: Assist, d
 
   const onGround = p.mode === 'ground' || p.mode === 'recover';
   if (onGround && input.splitPressed) startSplit(p);
-  else if (onGround && input.explosivePressed) explosive(p, input);
+  else if (onGround && input.lungePressed) scriptedLunge(p, input);
+  else if (onGround && input.explosivePressed) jump(p);
 
   const m = input.move;
   const mag = Math.min(1, Math.hypot(m.x, m.y));
