@@ -7,6 +7,7 @@ import { lookAhead } from '../render/cameraRig';
 import { createNet } from '../render/court';
 import { P1_PALETTE, P2_PALETTE, PlayerView } from '../render/playerView';
 import { ShuttleView } from '../render/shuttleView';
+import { previewInterception } from '../render/interception';
 import { COLORS, groundCircle, toScreen } from '../render/view';
 import { COURT, SIM_DT } from '../sim/constants';
 import { PLAYER, SplitGrade, gradeSplit, requestSplit } from '../sim/player';
@@ -289,7 +290,7 @@ export class HitDrill implements Mode {
     const s = this.world.shuttle;
     const pos = s.phase === 'flight' ? lerp(s.prevPos, s.pos, alpha) : s.pos;
     const visible = s.phase !== 'idle' || this.world.server !== null;
-    const playerShuttle = this.playerView.update(this.world.players[0], alpha, visible ? pos : null, this.world.server === 1);
+    const playerShuttle = this.playerView.update(this.world.players[0], alpha, visible ? pos : null, this.world.server === 1, previewInterception(this.world, 1), this.world.server === -1);
     const robotShuttle = this.robotView.update(this.feederPose(), alpha, visible ? pos : null, false);
     const contactShuttle = this.world.lastHitter === 1 ? playerShuttle : robotShuttle;
     this.shuttleView.update(s.phase === 'flight' ? contactShuttle ?? pos : pos, s.vel, visible);

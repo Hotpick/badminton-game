@@ -125,6 +125,33 @@ describe.each([1, -1] as const)('footwork on side %i', side => {
       if (i === 144) expect(Math.abs(pose.chestYaw)).toBeLessThan(0.1);
     }
   });
+
+  it('stays side-on with the racket up at the baseline while the shuttle comes and while charging', () => {
+    const p = createPlayer(side);
+    const model = new AthletePose();
+    let squareHead = 0;
+    for (let i = 0; i < 230; i++) {
+      const input = emptyInput();
+      if (i < 70) input.move = { x: 0, y: side };
+      if (i === 150) p.swing = newSwing('power');
+      if (p.swing) input.shot = { ...input.shot, power: true };
+      stepPlayer(p, input, { autoReturn: false });
+      // Висока свічка суперника летить до гравця.
+      const shuttle = v3(0, side * (-2 + i * 0.02), 3.5);
+      const pose = model.sample(p, 1, shuttle, false, null, null);
+      if (i === 140) {
+        expect(pose.chestYaw).toBeLessThan(-0.85);
+        expect(pose.racketHead.z).toBeGreaterThan(1.85);
+      }
+      if (i === 229) {
+        expect(p.swing?.stroke).toBe('side');
+        expect(pose.chestYaw).toBeLessThan(-0.85);
+        expect(pose.racketHead.z).toBeGreaterThan(1.85);
+      }
+      if (i === 0) squareHead = pose.racketHead.z;
+    }
+    expect(squareHead).toBeLessThan(1.75);
+  });
 });
 
 describe.each([1, -1] as const)('rear court rotation on side %i', side => {

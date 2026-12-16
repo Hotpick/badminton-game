@@ -5,6 +5,7 @@ import type { Vec3 } from '../sim/vec3';
 import { SIM_DT } from '../sim/constants';
 import { AthletePose } from './athletePose';
 import { contactFramePosition } from './contactFrame';
+import type { Interception } from './interception';
 import { paintAthlete } from './paintAthlete';
 import { COLORS, groundCircle, pxPerMeter, toScreen } from './view';
 
@@ -47,7 +48,7 @@ export class PlayerView {
     this.reaction = { won, at: p.time };
   }
 
-  update(p: PlayerState, alpha: number, shuttle: Vec3 | null, serving: boolean): Vec3 | null {
+  update(p: PlayerState, alpha: number, shuttle: Vec3 | null, serving: boolean, interception: Interception | null = null, receiving = false): Vec3 | null {
     const x = p.prevPos.x + (p.pos.x - p.prevPos.x) * alpha;
     const y = p.prevPos.y + (p.pos.y - p.prevPos.y) * alpha;
     const z = p.prevZ + (p.z - p.prevZ) * alpha;
@@ -91,7 +92,7 @@ export class PlayerView {
       ? contactFramePosition(shuttle, hit.point, hit.firstShuttle, hit.age)
       : null;
     const reaction = this.reaction ? { won: this.reaction.won, age: Math.max(0, now - this.reaction.at) } : null;
-    const pose = this.skeleton.sample(p, alpha, contactShuttle ?? shuttle, serving, hit, reaction);
+    const pose = this.skeleton.sample(p, alpha, contactShuttle ?? shuttle, serving, hit, reaction, interception, receiving);
     const b = this.body;
     b.clear();
 

@@ -131,12 +131,16 @@ export function receivingBox(m: MatchState): Box {
   return serviceBox(sideOf(other(m.server)), serveFromRight(m));
 }
 
-/** Де гравцеві стати перед подачею (трохи всередині поля). */
+/**
+ * Де гравцеві стати перед подачею (одиночка).
+ * Подавальник — ≈1 м за лінією короткої подачі, біля центральної лінії.
+ * Приймач — майже в центрі свого поля (≈2 м за лінією, ≈1 м від центру), щоб дістати і коротку, і високу.
+ */
 export function serveSpot(side: Side, right: boolean, receiver: boolean): { x: number; y: number } {
   const b = serviceBox(side, right);
   const sign = Math.sign(b.xMin + b.xMax);
-  const depth = receiver ? COURT.shortServiceLine + 1.6 : COURT.shortServiceLine + 0.6;
-  return { x: sign * (receiver ? 0.8 : 0.45), y: side * depth };
+  const depth = receiver ? COURT.shortServiceLine + 2.0 : COURT.shortServiceLine + 1.0;
+  return { x: sign * (receiver ? 1.0 : 0.45), y: side * depth };
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -10,6 +10,7 @@ import { lookAhead } from '../render/cameraRig';
 import { createNet } from '../render/court';
 import { P1_PALETTE, P2_PALETTE, PlayerView } from '../render/playerView';
 import { ShuttleView } from '../render/shuttleView';
+import { previewInterception } from '../render/interception';
 import { COLORS, groundCircle, groundQuad } from '../render/view';
 import { SIM_DT } from '../sim/constants';
 import {
@@ -262,7 +263,8 @@ export class MatchMode implements Mode {
     let shuttlePos = pos;
     this.views.forEach((view, i) => {
       const p = this.world.players[i];
-      const contactShuttle = view.update(p, alpha, visible ? pos : null, this.world.server === p.side);
+      const contactShuttle = view.update(p, alpha, visible ? pos : null, this.world.server === p.side, previewInterception(this.world, p.side),
+        this.world.server === -p.side);
       if (s.phase === 'flight' && p.side === this.world.lastHitter && contactShuttle) shuttlePos = contactShuttle;
     });
     this.shuttleView.update(shuttlePos, s.vel, visible);
