@@ -170,10 +170,13 @@ export class MatchMode implements Mode {
     this.phaseTime += SIM_DT;
     const inputs: [ReturnType<Controller['poll']>, ReturnType<Controller['poll']>] = [this.controllers[0].poll(), this.controllers[1].poll()];
     if (this.phase === 'point' || this.phase === 'over') {
-      // Між розіграшами гравці можуть ходити, але не бити.
+      // Між розіграшами гравці стоять (гальмують) і не б'ють — потім їх ставлять на подачу.
       for (const i of inputs) {
         i.shotPressed = null;
         i.shot = { high: false, soft: false, power: false, flat: false };
+        i.move = { x: 0, y: 0 };
+        i.explosive = false;
+        i.explosivePressed = false;
       }
     }
     this.world.step(inputs);
