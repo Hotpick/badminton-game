@@ -2,6 +2,8 @@ import { Container, Graphics } from 'pixi.js';
 import { AI_LEVELS, AiLevelId, AiPlayer } from '../ai/aiPlayer';
 import { GamepadController, MergedController } from '../input/gamepad';
 import { KeyboardController } from '../input/keyboard';
+import { TouchController } from '../input/touch';
+import { touchControlsOn } from '../ui/device';
 import { Controller, FlippedController } from '../input/types';
 import type { Settings } from '../ui/settings';
 import { lookAhead } from '../render/cameraRig';
@@ -68,6 +70,8 @@ export class MatchMode implements Mode {
   readonly match: MatchState;
 
   private readonly controllers: [Controller, Controller];
+  /** Кнопки на екрані для P1 (телефон). */
+  private readonly touch: TouchController | null = null;
   private readonly names: [string, string];
   private readonly ground = new Container();
   private readonly worldLayer = new Container();
@@ -93,6 +97,12 @@ export class MatchMode implements Mode {
     else {
       const p1Parts: Controller[] = [new KeyboardController()];
       if (config.p1Pad !== null) p1Parts.push(new GamepadController(config.p1Pad));
+      if (touchControlsOn(config.settings)) {
+        this.touch = new TouchController();
+        p1Parts.push(this.touch);
+        // Кнопки split-step на екрані немає — тож він завжди автоматичний.
+        this.world.assist[0].autoSplit = true;
+      }
       p1 = new MergedController(p1Parts);
     }
     let p2: Controller;
@@ -196,6 +206,7 @@ export class MatchMode implements Mode {
           const name = this.config.opponent.kind === 'gamepad' ? `${this.names[idOf(e.side)]}: ` : '';
           const t = TIMING_LABEL[e.timing];
           toast([{ text: name + SHOT_NAMES[e.shot] }, { text: t, cls: e.timing === 'perfect' || e.timing === 'good' ? 'ok' : 'warn' }], 800);
+          if (e.side === 1) this.touch?.feedback(e.timing === 'perfect', this.config.settings.vibration);
         }
       } else if (this.phase === 'rally' && e.type === 'land') {
         const hitter = this.world.lastHitter === null ? null : idOf(this.world.lastHitter);
@@ -269,6 +280,10 @@ export class MatchMode implements Mode {
     return s.phase === 'flight' ? [s.pos, lookAhead(s.pos, s.vel)] : [];
   }
 
+  usesTouch(): boolean {
+    return this.touch !== null;
+  }
+
   touchActions(): TouchAction[] {
     return this.phase === 'over' ? [{ label: 'Новий матч', run: () => this.restart(), resume: true }] : [];
   }
@@ -303,7 +318,7 @@ export class MatchMode implements Mode {
         <dt>Подає</dt><dd>${this.names[m.server]} (${serveFromRight(m) ? 'праве' : 'ліве'} поле)</dd>
       </dl>
       ${this.phase === 'serve' && m.server === 1 && this.config.opponent.kind === 'gamepad' ? '<p class="warn">Подає P2 (геймпад): A — висока, B — коротка, X — flick, Y — drive.</p>' : ''}
-      ${serving ? '<p class="warn">Твоя подача: J — висока, K — коротка, L — flick, I — drive. Подавай по діагоналі в підсвічене поле.</p>' : ''}
+      ${serving ? `<p class="warn">Твоя подача: ${this.touch ? 'Високий — висока, М\'який — коротка, Сильний — flick, Плаский — drive' : 'J — висока, K — коротка, L — flick, I — drive'}. Подавай по діагоналі в підсвічене поле.</p>` : ''}
       ${m.winner !== null ? `<p class="ok">Матч завершено — переміг ${this.names[m.winner]}. <kbd>Enter</kbd> — новий матч.</p>` : ''}
       <h2>Останній розіграш</h2>
       <dl class="stats">

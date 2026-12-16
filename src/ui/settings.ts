@@ -1,4 +1,5 @@
 /** Налаштування гравців, що зберігаються між сесіями (localStorage). */
+import { IS_TOUCH } from './device';
 
 export interface PlayerSettings {
   /** Асист таймінгу: замах сам чекає на волан. */
@@ -16,16 +17,23 @@ export interface Settings {
    * true — відносно гравця (вгору = до сітки, як у P1).
    */
   p2Relative: boolean;
+  /** Кнопки на екрані (лише на сенсорних пристроях; ховаються, коли підключено геймпад). */
+  touchControls: boolean;
+  /** Вібрація при ударі (Android; iPhone не підтримує). */
+  vibration: boolean;
 }
 
 const KEY = 'badminton.settings.v1';
 
 export const defaultSettings = (): Settings => ({
   players: [
-    { autoTiming: false, autoReturn: false, autoSplit: false },
+    // На склі таймінг відчутно важчий, ніж на клавішах, — асист за замовчуванням увімкнений.
+    { autoTiming: IS_TOUCH, autoReturn: false, autoSplit: false },
     { autoTiming: false, autoReturn: false, autoSplit: false },
   ],
   p2Relative: false,
+  touchControls: true,
+  vibration: true,
 });
 
 export function loadSettings(): Settings {
@@ -40,6 +48,8 @@ export function loadSettings(): Settings {
         { ...d.players[1], ...(s.players?.[1] ?? {}) },
       ],
       p2Relative: s.p2Relative ?? d.p2Relative,
+      touchControls: s.touchControls ?? d.touchControls,
+      vibration: s.vibration ?? d.vibration,
     };
   } catch {
     return defaultSettings();

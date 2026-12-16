@@ -135,3 +135,53 @@ dl.stats dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; 
   0%, 25% { transform: rotate(0); }
   55%, 100% { transform: rotate(-90deg); }
 }
+
+/* ---------- Кнопки на екрані (input/touch.ts) ---------- */
+#touch-pad { display: none; position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+.touch-controls #touch-pad { display: block; }
+#touch-pad button, #touch-pad .stick-zone { pointer-events: auto; touch-action: none; -webkit-tap-highlight-color: transparent; }
+
+#touch-pad .stick-zone { position: absolute; left: 0; top: 56px; bottom: 0; width: 46%; }
+#touch-pad .stick-base {
+  position: absolute; left: 86px; top: calc(100% - 86px); width: 104px; height: 104px; margin: -52px 0 0 -52px;
+  border-radius: 50%; border: 2px solid rgba(230, 236, 232, .22); background: rgba(10, 16, 21, .25); opacity: .55;
+  display: grid; place-items: center; transition: opacity .15s;
+}
+#touch-pad .stick-base.active { opacity: 1; transition: none; }
+#touch-pad .stick-knob {
+  width: 46px; height: 46px; border-radius: 50%; background: rgba(230, 236, 232, .45); border: 2px solid rgba(255, 255, 255, .5);
+}
+
+#touch-pad button {
+  all: unset; pointer-events: auto; position: absolute; box-sizing: border-box; border-radius: 50%; display: grid; place-items: center;
+  color: #fff; font-size: 10px; font-weight: 700; letter-spacing: .02em; text-align: center; line-height: 1.15;
+  text-shadow: 0 1px 0 #000; background: rgba(10, 16, 21, .42); border: 2px solid var(--c, rgba(230, 236, 232, .5));
+}
+#touch-pad button > span { position: relative; z-index: 1; }
+#touch-pad button.down { background: color-mix(in srgb, var(--c) 45%, rgba(10, 16, 21, .5)); transform: scale(.94); }
+
+.shot-pad { position: absolute; right: 14px; bottom: 12px; width: 186px; height: 186px; pointer-events: none; }
+#touch-pad .shot { width: 64px; height: 64px; }
+#touch-pad .shot.top { left: 61px; top: 0; }
+#touch-pad .shot.left { left: 0; top: 61px; }
+#touch-pad .shot.right { right: 0; top: 61px; }
+#touch-pad .shot.bottom { left: 61px; bottom: 0; }
+#touch-pad .high { --c: #6fb6ff; }
+#touch-pad .soft { --c: #7cf29a; }
+#touch-pad .power { --c: #ff6b5a; }
+#touch-pad .flat { --c: #ffd65a; }
+#touch-pad .explosive { --c: #c9b8ff; width: 56px; height: 56px; right: 214px; bottom: 16px; font-size: 9px; }
+
+/* Кільце сили: заповнюється, поки кнопку тримають (повне — за 0.5 с, як у симуляції). */
+#touch-pad .shot::before {
+  content: ''; position: absolute; inset: -7px; border-radius: 50%;
+  background: conic-gradient(var(--c) var(--charge, 0deg), transparent 0);
+  -webkit-mask: radial-gradient(circle, transparent 62%, #000 63%); mask: radial-gradient(circle, transparent 62%, #000 63%);
+}
+#touch-pad .shot.hit { animation: btn-hit .35s ease-out; }
+#touch-pad .shot.perfect { animation: btn-perfect .6s ease-out; }
+@keyframes btn-hit { from { box-shadow: 0 0 0 6px color-mix(in srgb, var(--c) 60%, transparent); } to { box-shadow: 0 0 0 14px transparent; } }
+@keyframes btn-perfect {
+  0% { box-shadow: 0 0 0 4px #ffd65a, 0 0 18px 6px #ffd65a; background: rgba(255, 214, 90, .55); }
+  100% { box-shadow: 0 0 0 18px transparent, 0 0 0 0 transparent; }
+}

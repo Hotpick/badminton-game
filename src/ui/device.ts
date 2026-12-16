@@ -11,6 +11,19 @@ export function detectTouch(): boolean {
 
 export const IS_TOUCH = detectTouch();
 
+/** Підключені геймпади (браузер показує їх лише після натискання кнопки на геймпаді). */
+export function connectedPads(): number[] {
+  return [...(navigator.getGamepads?.() ?? [])].filter((g): g is Gamepad => !!g).map((g) => g.index);
+}
+
+/**
+ * Чи грає P1 кнопками на екрані: сенсорний пристрій, кнопки увімкнені в налаштуваннях і немає геймпада.
+ * Тоді авто split-step примусово увімкнений — окремої кнопки для нього немає.
+ */
+export function touchControlsOn(s: { touchControls: boolean }): boolean {
+  return IS_TOUCH && s.touchControls && connectedPads().length === 0;
+}
+
 /** Вертикальне положення телефона: гра тільки горизонтально. */
 export const portraitQuery = matchMedia('(orientation: portrait)');
 

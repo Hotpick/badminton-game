@@ -9,7 +9,8 @@ import { PauseScreen } from './ui/pauseScreen';
 import { createCourt } from './render/court';
 import { COLORS, VIEW_H, VIEW_W, toGround } from './render/view';
 import { FixedLoop } from './sim/loop';
-import { IS_TOUCH, portraitQuery, syncUiClasses } from './ui/device';
+import { IS_TOUCH, portraitQuery, syncUiClasses, touchControlsOn } from './ui/device';
+import { touchPad } from './input/touch';
 
 TextureSource.defaultOptions.scaleMode = 'nearest';
 
@@ -61,6 +62,10 @@ function setMode(next: Mode): void {
   renderPanel();
 }
 
+function newDrill(): HitDrill {
+  return new HitDrill(menu.settings.players[0], touchControlsOn(menu.settings) ? menu.settings : null);
+}
+
 function fromMenu(c: MenuChoice): void {
   switch (c.kind) {
     case 'match-ai':
@@ -76,7 +81,7 @@ function fromMenu(c: MenuChoice): void {
       break;
     }
     case 'hit-drill':
-      setMode(new HitDrill(menu.settings.players[0]));
+      setMode(newDrill());
       break;
     case 'shot-lab':
       setMode(new ShotLab());
@@ -130,10 +135,20 @@ portraitQuery.addEventListener('change', (e) => {
   if (IS_TOUCH && e.matches && !menu.open && !loop.paused) setPaused(true);
 });
 
+let padShown = false;
+/** Кнопки на екрані видно лише під час гри; ховаючи — відпускаємо все, щоб нічого не «залипло». */
+function syncTouchPad(show: boolean): void {
+  if (!IS_TOUCH || show === padShown) return;
+  padShown = show;
+  if (!show) touchPad().clear();
+  document.documentElement.classList.toggle('touch-controls', show);
+}
+
 app.ticker.add((t) => {
   const dt = t.deltaMS / 1000;
   pause.poll();
   syncUiClasses({ menu: menu.open, paused: loop.paused });
+  syncTouchPad(!!mode.usesTouch?.() && touchControlsOn(menu.settings) && !loop.paused && !menu.open && !portraitQuery.matches);
   const frozen = loop.paused || menu.open;
   mode.render(menu.open ? 0 : loop.advance(dt));
   rig.update(mode.cameraPoints?.() ?? [], frozen ? 0 : dt * loop.timeScale);
@@ -198,7 +213,7 @@ function queuePanel(): void {
   });
 }
 
-setMode(new HitDrill(menu.settings.players[0]));
+setMode(newDrill());
 menu.show();
 if (IS_TOUCH) {
   // Без цього iOS прокручує/масштабує сторінку від дотиків до корту.

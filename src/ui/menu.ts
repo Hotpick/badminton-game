@@ -1,5 +1,6 @@
 import { AI_LEVELS, AiLevelId } from '../ai/aiPlayer';
 import { SCORING, ScoringSystem } from '../sim/rules';
+import { IS_TOUCH, connectedPads, touchControlsOn } from './device';
 import { PlayerSettings, Settings, loadSettings, saveSettings } from './settings';
 
 export type MenuChoice =
@@ -9,10 +10,7 @@ export type MenuChoice =
   | { kind: 'hit-drill' }
   | { kind: 'shot-lab' };
 
-/** Підключені геймпади (браузер показує їх лише після натискання кнопки на геймпаді). */
-export function connectedPads(): number[] {
-  return [...(navigator.getGamepads?.() ?? [])].filter((g): g is Gamepad => !!g).map((g) => g.index);
-}
+export { connectedPads };
 
 /**
  * Головне меню (HTML поверх корту). Навігація: мишка або W/S/↑/↓ + Enter.
@@ -156,10 +154,27 @@ export class Menu {
       return [
         { label: `${tag}: асист таймінгу — ${on(s.autoTiming)}`, hint: 'Можна відпускати кнопку раніше — замах дочекається волана', act: () => this.toggle(() => (s.autoTiming = !s.autoTiming)) },
         { label: `${tag}: авто-повернення в центр — ${on(s.autoReturn)}`, act: () => this.toggle(() => (s.autoReturn = !s.autoReturn)) },
-        { label: `${tag}: авто split-step — ${on(s.autoSplit)}`, hint: 'Split-step сам у момент удару суперника', act: () => this.toggle(() => (s.autoSplit = !s.autoSplit)) },
+        p === 0 && touchControlsOn(this.settings)
+          ? { label: `${tag}: авто split-step — завжди`, hint: 'На сенсорі немає кнопки split-step, тож він завжди автоматичний', disabled: true, act: () => {} }
+          : { label: `${tag}: авто split-step — ${on(s.autoSplit)}`, hint: 'Split-step сам у момент удару суперника', act: () => this.toggle(() => (s.autoSplit = !s.autoSplit)) },
       ];
     };
+    const touch = IS_TOUCH
+      ? [
+          {
+            label: `Кнопки на екрані: ${on(this.settings.touchControls)}`,
+            hint: connectedPads().length ? 'Зараз сховані: підключено геймпад' : 'Джойстик ліворуч, удари праворуч',
+            act: () => this.toggle(() => (this.settings.touchControls = !this.settings.touchControls)),
+          },
+          {
+            label: `Вібрація при ударі: ${on(this.settings.vibration)}`,
+            hint: 'Працює на Android; iPhone не дає сайтам вібрувати',
+            act: () => this.toggle(() => (this.settings.vibration = !this.settings.vibration)),
+          },
+        ]
+      : [];
     return [
+      ...touch,
       ...rows(0),
       ...rows(1),
       {

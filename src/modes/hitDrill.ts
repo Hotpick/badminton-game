@@ -1,6 +1,7 @@
 import { Container, Graphics } from 'pixi.js';
 import { GamepadController, MergedController } from '../input/gamepad';
 import { KeyboardController } from '../input/keyboard';
+import { TouchController } from '../input/touch';
 import { Controller, type ShotFamily } from '../input/types';
 import { lookAhead } from '../render/cameraRig';
 import { createNet } from '../render/court';
@@ -89,6 +90,8 @@ export class HitDrill implements Mode {
   readonly layer = new Container();
 
   private readonly controller: Controller;
+  /** Кнопки на екрані (телефон); null — клавіатура/геймпад. */
+  private readonly touch: TouchController | null;
   readonly world = new World();
 
   private readonly ground = new Container();
@@ -99,6 +102,7 @@ export class HitDrill implements Mode {
   private readonly robotView = new PlayerView(P2_PALETTE);
   private readonly shuttleView = new ShuttleView();
 
+  private readonly vibration: boolean;
   drill: DrillKind = 'mixed';
   autoSplit = false;
   rest = 1.0;
@@ -117,13 +121,19 @@ export class HitDrill implements Mode {
 
   private onChange: () => void = () => {};
 
-  constructor(settings?: PlayerSettings) {
-    this.controller = new MergedController([new KeyboardController(), new GamepadController(0)]);
+  /** `touch` — грати кнопками на екрані (split-step тоді завжди автоматичний). */
+  constructor(settings?: PlayerSettings, touch: { vibration: boolean } | null = null) {
+    this.touch = touch ? new TouchController() : null;
+    this.vibration = touch?.vibration ?? false;
+    const parts: Controller[] = [new KeyboardController(), new GamepadController(0)];
+    if (this.touch) parts.push(this.touch);
+    this.controller = new MergedController(parts);
     if (settings) {
       this.world.assist[0].autoTiming = settings.autoTiming;
       this.world.assist[0].autoReturn = settings.autoReturn;
       this.autoSplit = settings.autoSplit;
     }
+    if (this.touch) this.autoSplit = true;
     this.worldLayer.sortableChildren = true;
     this.layer.addChild(this.ground, this.worldLayer, this.hud);
     this.ground.addChild(this.overlay, this.robotView.ground, this.playerView.ground, this.shuttleView.shadow);
@@ -159,6 +169,7 @@ export class HitDrill implements Mode {
         this.contact = e;
         const t = TIMING_LABEL[e.timing];
         toast([{ text: SHOT_NAMES[e.shot] }, { text: `${t.text} · ${Math.round(e.quality * 100)}% · ${Math.round(e.speed * 3.6)} км/год`, cls: t.cls }]);
+        this.touch?.feedback(e.timing === 'perfect', this.vibration);
         if (this.drill === 'serve') this.setPhase('flight');
       } else if (e.type === 'whiff' && e.side === 1 && !this.contact) {
         this.whiffed = true;
@@ -309,6 +320,10 @@ export class HitDrill implements Mode {
     return s.phase === 'flight' ? [s.pos, lookAhead(s.pos, s.vel)] : [];
   }
 
+  usesTouch(): boolean {
+    return this.touch !== null;
+  }
+
   touchActions(): TouchAction[] {
     const on = (b: boolean) => (b ? 'увімк.' : 'вимк.');
     const press = (code: string) => () => void this.onKey({ code } as KeyboardEvent);
@@ -316,7 +331,7 @@ export class HitDrill implements Mode {
       { label: `Вправа: ${DRILLS[this.drill].name} →`, run: press('KeyF') },
       { label: `Асист таймінгу: ${on(this.assist.autoTiming)}`, run: press('KeyB') },
       { label: `Авто-повернення: ${on(this.assist.autoReturn)}`, run: press('KeyR') },
-      { label: `Авто split-step: ${on(this.autoSplit)}`, run: press('KeyY') },
+      ...(this.touch ? [] : [{ label: `Авто split-step: ${on(this.autoSplit)}`, run: press('KeyY') }]),
       { label: `Зона досяжності: ${on(this.playerView.showReach)}`, run: press('KeyV') },
     ];
   }
