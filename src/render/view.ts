@@ -88,14 +88,15 @@ export function groundQuad(g: Graphics, x0: number, y0: number, x1: number, y1: 
 export const depthZ = (y: number) => y;
 
 export const COLORS = {
-  sky: 0x141d25,
-  surround: 0x1f3a33,
+  /** Темрява під стелею залу (фон за стінами). */
+  sky: 0x0e1118,
   floor: 0x2e7a58,
   floorDark: 0x2a7051,
   line: 0xe9efe6,
   netMesh: 0x0d1317,
   netTop: 0xf4f4f0,
   post: 0x9aa4ab,
+  postBase: 0x3b4450,
   shadow: 0x0b1410,
   cork: 0xf2e9d8,
   skirt: 0xffffff,
