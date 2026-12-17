@@ -1,0 +1,274 @@
+# Game mechanics — how it works today
+
+A reader's guide to the gameplay as it is in the code right now (2026-12-17). `DESIGN.md` describes
+the intent; this file describes the current behaviour and the real numbers. Every value below comes
+from the source file named in its section. If you change a number there, change it here too.
+
+Units: metres, seconds, m/s. Coordinates: `x` across the court (0 is the centre line), `y` along the
+court (0 is the net, `+y` is P1's half at the bottom of the screen), `z` is height.
+
+---
+
+## 1. One rally, step by step
+
+1. **Serve.** Both players are locked inside their service boxes: they cannot step, jump or lunge.
+   The stick or WASD only aims. The server presses a shot button and the shuttle leaves from a fixed
+   point 1.0 m high, beside the body.
+2. **Flight.** The shuttle flies with gravity and drag. The game works out the whole path the moment
+   the shuttle is hit, so the AI, the assists and the "ideal timing" all read the same future path.
+3. **Movement.** The receiver runs with inertia. A well-timed split-step makes the first step faster.
+4. **Swing.** The player presses a shot button (*charge*: power builds up), releases it (*swing*: a
+   0.16 s contact window opens), then the racket recovers for 0.22 s.
+5. **Contact.** On the first simulation tick inside the window where the shuttle is within racket reach,
+   the game scores the hit (timing × position × balance × pressure). The button plus the contact
+   context decide the shot type. Aim and quality decide where it lands.
+6. **The rally ends** when the shuttle lands, hits the net, or hits a player's body.
+   The winner of the rally scores and serves next.
+
+The simulation runs at a fixed 120 Hz (`SIM_DT = 1/120`) and is deterministic for a given random seed.
+
+---
+
+## 2. Court and shuttle — `src/sim/constants.ts`, `src/sim/shuttle.ts`
+
+| Item | Value |
+|---|---|
+| Half-court length (net → back line) | 6.7 |
+| Singles half-width | 2.59 (5.18 wide) |
+| Short service line | 1.98 from the net |
+| Net height | 1.524 at the centre, 1.55 at the posts (sags towards the middle); posts at x = ±3.05 |
+| Lines | count as **in** |
+| Shuttle drag | quadratic, terminal velocity 6.8 m/s; 4 integration substeps per tick |
+
+**Net.** When the shuttle crosses `y = 0` below the net height (between the posts), it dies and
+drops onto the hitter's side. That rally ends with the reason "net".
+
+---
+
+## 3. Controls — `src/input/keyboard.ts`, `src/input/gamepad.ts`, `src/input/touch.ts`
+
+| Action | Keyboard | Gamepad |
+|---|---|---|
+| Move; at contact, aim | WASD | left stick |
+| High (clear / lift / high serve) | J | A |
+| Soft (drop / net / block / short serve) | K | B |
+| Power (smash / kill / flick serve) | L | X |
+| Flat (drive / push / attacking clear) | I | Y |
+| Slice modifier | U | LB |
+| Deception (delayed contact) | O | RB |
+| Split-step | Space | RT |
+| Jump | Shift | LT |
+| Pause / menu | Esc / M | Start / Select |
+
+There is no lunge button. The shot button lunges on its own (see §5).
+Touch controls exist too. On touch, split-step is always automatic and timing assist is on by default.
+
+---
+
+## 4. Movement — `src/sim/player.ts` (`PLAYER`)
+
+| Parameter | Value |
+|---|---|
+| Top speed forward (towards the net) / sideways / backwards | 5.0 / 4.0 / 3.6. Diagonals follow an ellipse between these |
+| Acceleration / braking | 10 / 16 m/s² |
+| Braking hard at > 3 m/s | costs balance (0.5 per second of braking) |
+| Limits | 1 m outside the court lines, no closer than 0.25 to the net |
+| Base position (used by auto-return) | centre, 3.6 from the net |
+
+**Split-step** (Space). A hop of about 5 cm, about 0.2 s in the air. Any landing gives a **loaded first
+step**: acceleration 19 instead of 10, for 0.3 s. The timing grade (Perfect within ±0.07 s of the
+opponent's hit, Good within ±0.16 s) is shown **only in the training drill**. In a match, every landing
+gets the same boost, whatever the timing.
+
+**Jump** (Shift). Rises about 0.45 m (about 0.6 s in the air) and keeps 90% of the run-up speed.
+Landing costs 0.15 balance, or 0.30 if moving faster than 2.5 m/s, then a 0.15 s recovery.
+An overhead power shot hit in the air becomes a *jump smash*.
+
+**Balance**, from 0 to 1. Lunges cost 0.35, landings and hard braking cost some too. It comes back at
+0.9 per second while standing. It scales shot quality (§6).
+
+**Racket reach** (`reachVolume`, `inReach`). A cylinder of radius 1.35 around the body, from 0.25 m up
+to shoulder height (1.45 m). Above that, a dome reaching about 2.75 m. During a lunge the reach shifts
+0.55 forward and 0.45 lower, grows by 0.15, and the lowest reachable point drops to 0.05 m.
+
+**Body.** A cylinder of radius 0.25, from 0.1 to 1.75 m above the feet (§8).
+
+---
+
+## 5. The swing — `src/sim/swing.ts`, `src/sim/world.ts`
+
+| Phase | What happens |
+|---|---|
+| **charge** (button held) | power goes from 0 to 1 over 0.5 s. Movement drops from 85% of speed (power 0) to 40% (power 1); braking stays at full strength, so a charging player stops rather than slides |
+| **swing** (button released) | contact window 0–0.16 s after release. Deception moves the window 0.08 s later |
+| **recover** | 0.22 s, no new swing |
+
+If the window closes without contact, it is a **whiff**.
+
+**Stroke type** comes from the predicted contact height relative to the feet (`strokeFor`):
+overhead ≥ 2.0 m, side 0.9–2.0 m, under < 0.9 m. A jump counts as 0.3 m lower.
+Forehand or backhand depends on which side of the body the ideal contact point is.
+
+**Auto-lunge** (`World.autoLunge`, `AUTO_LUNGE`). The shot button lunges by itself when the shuttle is
+out of reach standing but reachable with a lunge:
+- *early:* while charging, once contact is 0.26 s away or less, so the front foot plants on the hit;
+- *late fallback:* a quick tap with no charge lunges as the swing starts;
+- never backwards.
+
+**Timing assist** (`autoTiming`). If the button is released too early, the swing waits until 0.02 s
+before the ideal moment.
+
+---
+
+## 6. Contact quality — `src/sim/shots.ts`, `World.tryContact`
+
+```
+quality = timing × (1 − 0.45·positionError) × (0.6 + 0.4·balance) × pressure      (clamped to 0..1)
+```
+
+**Timing** (`gradeTiming`), measured from the ideal moment:
+
+| Error | Grade | Factor |
+|---|---|---|
+| ≤ 35 ms | Perfect | 1.00 |
+| ≤ 80 ms | Good | 0.85 |
+| ≤ 150 ms | Early / Late | 0.65 |
+| more | Early / Late | 0.45 |
+
+**The ideal moment** is the point on the remaining flight path, inside reach *from where the player
+stands at the moment of release*, with the smallest position error. It is worked out **at release**,
+not when the button is pressed.
+
+**Position error** (`positionError`), from 0 to 1. The best distance from the body is 0.4 for overhead
+and 0.75 for other strokes. Each 0.7 of difference adds 1. Contact more than 0.25 behind the body
+adds 0.4. Contact below 0.6 m over the feet adds up to 0.35.
+
+**Pressure.** The incoming shuttle's speed at contact is mapped from 6.5 m/s (pressure 0) to 13.5 m/s
+(pressure 1). A clear arrives at about 6.4 m/s and a full smash at about 13. Quality drops by up to 40%,
+and the shot family absorbs part of the drop: soft 75%, flat 45%, high 20%, power 0%.
+**A block is the right answer to a smash.**
+
+**Quality below 0.3 → "Frame!"**: an uncontrolled shot (large scatter, random depth).
+
+---
+
+## 7. Which shot comes out — `resolveShot`, `SHOT_SPECS`, `planShot`
+
+Zone is measured from the net: front < 2.3, mid 2.3–4.6, rear > 4.6.
+"Above the net" means the contact is more than 0.15 above the net's height at that point.
+
+| Button | Overhead | Side | Under |
+|---|---|---|---|
+| High (J) | Clear | Lift in the front zone, otherwise Clear | Lift |
+| Flat (I) | Attacking clear | Push in front, otherwise Drive | Push in front, otherwise Attacking lift |
+| Soft (K) | Drop (power ≤ 0.55) or Fast drop. With slice: Slice drop (aiming cross) or Reverse slice | Net shot or Cross net in front, otherwise Block | same as side |
+| Power (L) | Net kill (front zone and above the net); in the air → Jump smash; power < 0.25 → Stick smash, < 0.6 → Half smash, else Smash | Net kill in front above the net, otherwise Drive | Attacking lift |
+
+**Serve:** J high, K short, L flick, I drive. The direction is always diagonal; the stick moves it
+towards the centre line or the side line.
+
+**Where it goes.**
+- **Depth:** each shot has a depth range on the opponent's half. Power, plus aim towards or away from
+  the net (±0.45 of the range), picks a point in it.
+- **Direction:** sideways aim sends the shot towards that line. With no aim it goes roughly
+  straight from the contact point. Slice shots force cross-court or straight.
+- **Scatter:** the target moves randomly by `spread·(1 − q)² + 0.05` (smashes get up to 0.1 more).
+- **Low quality** also lowers net clearance (up to 0.35 m, so more net errors), cuts smash speed
+  (down to 80%) and lowers the apex of high shots (down to 85%).
+
+| Shot | Depth from the net | Trajectory |
+|---|---|---|
+| Clear / Attacking clear | 5.5–6.4 / 5.8–6.4 | apex 7.8 / 4.8→4.2 m |
+| Lift / Attacking lift | 5.3–6.4 / 5.4–6.4 | apex 6.0 / 3.7 m |
+| Drop / Fast drop | 0.9–1.9 / 1.9–2.9 | net clearance 0.30 / 0.12 |
+| Slice / Reverse slice | 1.3–2.3 | clearance 0.10 |
+| Smash / Half / Stick / Jump | 3.6–5.6 / 3.2–4.8 / 2.8–4.2 / 3.2–5.4 | 78→95 / 62 / 64 / 92→110 m/s at launch |
+| Drive / Push / Block | 4.0–5.9 / 2.3–3.6 / 0.6–1.5 | clearance 0.15 / 0.12 / 0.08 |
+| Net shot / Cross net / Net kill | 0.35–0.9 / 0.4–1.0 / 1.4–3.4 | clearance 0.04 / 0.05; kill 32→42 m/s |
+
+---
+
+## 8. Rules and scoring — `src/sim/rules.ts`, `src/modes/match.ts`
+
+- **Scoring:** rally point. 3×15 (default): a game to 15, win by 2, capped at 21.
+  3×21 is an option: to 21, capped at 30. A match is best of 3 games.
+- **Serving side:** from the right when the server's score is even, from the left when odd.
+  The winner of a game serves first in the next game.
+- **Ends:** sides change after each game and at 8 points (or 11 in 3×21) in the deciding game.
+  The change is only announced; P1 always stays at the bottom of the screen.
+- **Faults:**
+  - *out:* lands outside the singles court;
+  - *net:* hits the net, or doesn't cross it;
+  - *serve-box:* the serve lands outside the diagonal box (from the short service line to the back line);
+  - *body:* the shuttle touches the opponent's body. That opponent loses the point.
+- **Body exception:** while a player's swing is still charging or in its window, the shuttle only
+  counts as a body hit once it reaches the torso (0.1 in front of the body centre). Before that, the
+  racket can still take it.
+- After each point there is a 1.8 s pause, then both players are placed for the next serve.
+  There is no time limit on serving.
+
+---
+
+## 9. AI — `src/ai/aiPlayer.ts`
+
+The AI is just another controller. It "presses" the same buttons as a person and uses no assists.
+
+1. **Reaction:** for the first `reaction` seconds of each flight it doesn't move.
+2. **Reading the shot:** it plans from the true path plus a read error that shrinks as the shuttle comes
+   closer. It picks the reachable point with the best height for its aggression. If the shuttle will
+   pass through its reach anyway, it hits from where it stands.
+3. **Shot choice:** a weighted pick by stroke, zone and where the opponent stands. A deep opponent gets
+   drops and smashes; an opponent at the net gets clears and lifts. Under pressure above 0.3 it adds
+   blocks. With probability `1 − tactics` all options weigh the same. It aims away from the opponent.
+4. **Timing:** it starts charging only when it is in place (within 0.45 of the stand point) or in the
+   last 0.14 s. It releases at the ideal moment plus Gaussian noise `timingSigma`.
+   It lunges (by script) when it can't run to a ball lower than 1.7 m.
+5. It leaves balls going clearly out. After its own shot it goes back to a base position
+   that depends on that shot.
+
+| Level | Reaction | Timing σ | Read error | Speed | Split-step | Tactics | Aggression |
+|---|---|---|---|---|---|---|---|
+| Easy | 0.30 s | 65 ms | 0.45 | 78% | 20% | 35% | 0.3 |
+| Medium | 0.22 s | 40 ms | 0.25 | 90% | 60% | 65% | 0.6 |
+| Hard | 0.15 s | 22 ms | 0.10 | 100% | 95% | 90% | 1.0 |
+
+Only Medium and Hard use jump smash, slice and deception (Hard does so 15–30% of the time).
+
+---
+
+## 10. Modes and settings
+
+- **Match vs AI** (3 levels), **2 players** (P2 on a gamepad), **AI vs AI** (spectator mode,
+  restarts itself after the match; `T` toggles slow motion).
+- **Training** (`src/modes/hitDrill.ts`): a robot feeds and you return. Drills: mixed, rear, front,
+  defence, serve (switch with F). The assist toggles and the reach-zone view are there too.
+  This is the only place where split-step timing is graded.
+- **Shot lab:** shuttle flight physics.
+- **Settings per player** (saved in localStorage): timing assist, auto-return to centre, auto split-step.
+  All are **off** by default on desktop. Timing assist is on by default on touch devices.
+  P2 can steer relative to the screen or relative to the player.
+
+**Feedback during play:** a pop-up with the shot name and timing grade (human players only);
+the shuttle trail coloured by shot family; a recorded racket sound; a landing mark coloured
+in / net / out; and the scoreboard.
+
+---
+
+## 11. Behaviour measured on 2026-12-17
+
+Measured with headless Vitest runs: 60 rallies per pairing, plus a sweep of release times.
+These describe the current numbers, not the design intent.
+
+- **The timing grade is very forgiving.** Because the ideal moment is worked out at release from the
+  remaining path, a **late** release still scores "Perfect", with a quality loss coming only from
+  position error. On a standard clear, any release from 180 ms early to 180 ms late scores Perfect.
+  About 70–80% of all contacts are Perfect at every AI level, even with 110 ms timing noise.
+- **A weak player is about as strong as Easy AI.** A proxy "novice" (0.4 s reaction, 110 ms timing noise,
+  no tactics, no split-step) won 31/60 rallies against Easy. Medium beat a proxy "casual" player 47/60.
+- **Rally length:** 7–9 shots on median, about 10 on average, at every level.
+- **How rallies end:** 17–30% are body hits (common endings: drive→body, lift→body). Only 2–15% are
+  out or net. The rest are winners that land in.
+- **Smashes are rare:** per about 600 shots — Easy 1, Medium 8, Hard 18.
+  Clears, drives, net shots, pushes and lifts dominate.
+- **Time to react** (time from one hit to the next): after a drive about 0.51 s on median
+  (0.25 s at least), after a push 0.72, a short serve 0.75, a net shot 0.93, a clear 2.2, a smash about 0.33.
