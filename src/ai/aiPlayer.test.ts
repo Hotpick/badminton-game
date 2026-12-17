@@ -64,7 +64,7 @@ describe('AI player', () => {
   });
 });
 
-describe('AI punishes position (docs/court-positioning.md §3.5)', () => {
+describe('AI punishes position (docs/specs/S001-court-positioning.md §3.5)', () => {
   const opp = (y: number, vy = 0, baseY = 3.6) => ({ pos: { x: 0, y }, vel: { x: 0, y: vy }, base: { x: 0, y: baseY } });
 
   it('S001-I12: an opponent on their base is in position; one at the net or well in front of the base is not', () => {
@@ -85,5 +85,41 @@ describe('AI punishes position (docs/court-positioning.md §3.5)', () => {
     expect(medium.punish).toBeLessThan(hard.punish);
     expect(easy.returnDelay).toBeGreaterThan(hard.returnDelay);
     expect(easy.returnError).toBeGreaterThan(hard.returnError);
+  });
+});
+
+describe('AI punishes position: where it may and may not (docs/specs/S001-court-positioning.md §3.5)', () => {
+  type Choose = { chooseShot(contact: { x: number; y: number; z: number }, incoming?: number, lead?: number): { family: string; aim: unknown } };
+  /** Удар AI (P2) з точки контакту, коли суперник (P1) стоїть на глибині oppY, а база в нього 3.6. */
+  const choose = (level: AiLevelId, contact: { x: number; y: number; z: number }, oppY: number, seed: number) => {
+    const w = new World();
+    const opp = w.playerOf(1);
+    opp.pos = { x: 0, y: oppY };
+    opp.vel = { x: 0, y: 0 };
+    opp.base = { x: 0, y: 3.6 };
+    const ai = new AiPlayer(w, -1, AI_LEVELS[level], seeded(seed)) as unknown as Choose;
+    return ai.chooseShot(contact, 0);
+  };
+  const flatShare = (contact: { x: number; y: number; z: number }, oppY: number) => {
+    let n = 0;
+    for (let s = 1; s <= 200; s++) if (choose('hard', contact, oppY, s).family === 'flat') n++;
+    return n / 200;
+  };
+
+  it('S001-I14: an opponent at the net draws deep Flat shots from the rear court', () => {
+    const rear = { x: 0, y: -5.5, z: 2.6 };
+    expect(flatShare(rear, 1.0)).toBeGreaterThan(flatShare(rear, 3.6) + 0.3);
+  });
+
+  it('S001-I14: never instead of a kill above the net, nor from push height at the net', () => {
+    for (const contact of [{ x: 0, y: -1.0, z: 2.4 }, { x: 0, y: -1.0, z: 1.4 }]) {
+      for (let s = 1; s <= 50; s++) expect(choose('hard', contact, 1.0, s)).toEqual(choose('hard', contact, 3.6, s));
+    }
+  });
+
+  it('S001-I15: only Hard plays against the run', () => {
+    expect(AI_LEVELS.easy.wrongFoot).toBe(0);
+    expect(AI_LEVELS.medium.wrongFoot).toBe(0);
+    expect(AI_LEVELS.hard.wrongFoot).toBeGreaterThan(0);
   });
 });

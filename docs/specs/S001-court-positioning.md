@@ -142,11 +142,21 @@ This makes a jump smash a commitment and a high clear a way to buy time.
   under the tape) gives an attacking lift (apex 3.7). Between 1.2 m and the tape it stays a push.
   The lift gets extra scatter when readiness is low. Its natural risk is interception by an opponent
   who is centred.
+  *(Implemented: the scatter grows with the readiness tier, late or rushed; a ready lift has none extra.)*
 - **The AI punishes position.** It plays the attacking clear or lift when the opponent is well in
   front of their base: rarely on Easy, often on Medium. Hard also plays **against the run**, to the
   corner opposite the opponent's movement.
+  *(Implemented as follows. "Out of position" (`outOfPosition`) is judged from where the opponent will
+  be a moment later, not where they stand. It is 0 on or behind their base and 1 at the net. An
+  opponent already running back counts as less out of position. It adds a deep Flat option on top
+  of the usual choice; it never removes one. The AI decides about 0.65 s before contact
+  (`CHOOSE_LEAD`). Otherwise the opponent always looked out of position, since they had just played.
+  The option is never added above the net in the front zone, where a kill is right, nor from push
+  height at the net, where Flat would only be a push. Only Hard plays against the run.)*
 - **AI return discipline by level.** Easy returns late and imprecisely; Hard always returns.
   This gives a human a visible lesson: pull Easy to the net, then go deep.
+  *(Implemented: after its own shot the AI waits `returnDelay` and aims at its base with an error
+  `returnError`; both shrink from Easy to zero on Hard. A smash tell from the opponent cuts the wait.)*
 
 ### 3.6 Zone roles
 
@@ -290,6 +300,9 @@ Each one has a test whose name carries its id, unless marked `(manual)`.
   the net, and an opponent already running back counts as less out of position.
 - **S001-I13** Stronger AI levels punish position more and return to their base more strictly
   (`punish` grows, `returnDelay` and `returnError` shrink from Easy to Hard).
+- **S001-I14** An opponent out of position draws deep Flat shots from the AI, but the punishment
+  never replaces a kill above the net in the front zone, nor a push from push height at the net.
+- **S001-I15** Only Hard plays against the run.
 
 ## 9. Changelog
 
@@ -301,3 +314,5 @@ Each one has a test whose name carries its id, unless marked `(manual)`.
 - 2026-12-17 — E3 done: attacking lift from the net, the AI chooses its shot ~0.65 s before contact,
   punishes an opponent out of position, Hard plays against the run, return discipline by level.
   Invariants I11–I13 added.
+- 2026-12-17 — §3.5 now records how E3 was built (`outOfPosition`, `CHOOSE_LEAD`, no punishing
+  above the net or from push height, return discipline). Invariants I14–I15 added.

@@ -41,7 +41,7 @@ export interface AiLevel {
   slice: number;
   deception: number;
   /**
-   * Кара за позицію (docs/court-positioning.md §3.5): вага плаского удару за спину суперника,
+   * Кара за позицію (docs/specs/S001-court-positioning.md §3.5): вага плаского удару за спину суперника,
    * що стоїть попереду своєї бази (атакуючий кліар, атакуючий ліфт, драйв).
    */
   punish: number;

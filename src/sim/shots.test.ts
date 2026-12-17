@@ -288,7 +288,7 @@ describe('smash defence: every reply has its price', () => {
   });
 });
 
-describe('readiness (docs/court-positioning.md §3.2)', () => {
+describe('readiness (docs/specs/S001-court-positioning.md §3.2)', () => {
   const power = (readiness: number, o: Partial<ContactContext> = {}) => resolveShot(ctx({ family: 'power', power: 1, readiness, ...o }));
 
   it('a ready player smashes; a late one gets a half smash at most; a rushed one only an attacking clear', () => {
@@ -326,7 +326,7 @@ describe('readiness (docs/court-positioning.md §3.2)', () => {
   });
 });
 
-describe('base after your own shot (docs/court-positioning.md §3.4)', () => {
+describe('base after your own shot (docs/specs/S001-court-positioning.md §3.4)', () => {
   it('depth follows the shot: deep after a clear, forward after a net shot, between after a smash', () => {
     expect(baseAfter('clear', null, 1).y).toBe(BASE_DEPTH.clear);
     expect(baseAfter('net-shot', null, 1).y).toBeLessThan(baseAfter('smash', null, 1).y);
@@ -340,7 +340,7 @@ describe('base after your own shot (docs/court-positioning.md §3.4)', () => {
   });
 });
 
-describe('attacking lift from the net (docs/court-positioning.md §3.5)', () => {
+describe('attacking lift from the net (docs/specs/S001-court-positioning.md §3.5)', () => {
   const front = { family: 'flat' as const, body: { x: 0, y: 1.6 } };
   it('S001-I11: Flat below 1.2 m in the front zone is an attacking lift; from tape height it stays a push', () => {
     expect(resolveShot(ctx({ ...front, contact: v3(0, 1.0, 1.0) }))).toBe('lift-att');

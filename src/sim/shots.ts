@@ -72,7 +72,7 @@ export function lateTag(r: number): string {
 }
 
 /**
- * База після власного удару (docs/court-positioning.md §3.4), м від сітки: після високого — у центр
+ * База після власного удару (docs/specs/S001-court-positioning.md §3.4), м від сітки: після високого — у центр
  * і трохи глибше, після короткого — ближче до сітки, після смешу — трохи вперед, на блок.
  */
 export const BASE_DEPTH: Record<ShotType, number> = {
@@ -117,11 +117,11 @@ export interface ContactContext {
 }
 
 /**
- * Ціна запізнення (docs/court-positioning.md §3.2): готовність ≥ `full` — усе; від `half` — смеш лише
+ * Ціна запізнення (docs/specs/S001-court-positioning.md §3.2): готовність ≥ `full` — усе; від `half` — смеш лише
  * половинний; нижче — Сильний зверху стає атакуючим кліаром, а кліар коротшає. Якість — множник за рівнем.
  */
 /**
- * Плаский від сітки (docs/court-positioning.md §3.5): з висоти сітки — push; глибоко нижче сітки
+ * Плаский від сітки (docs/specs/S001-court-positioning.md §3.5): з висоти сітки — push; глибоко нижче сітки
  * пласко не зіграєш — виходить атакуючий ліфт за спину суперника. Поспіх додає йому розкиду (м).
  */
 export const ATTACK_LIFT = {
