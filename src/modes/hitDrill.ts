@@ -167,6 +167,7 @@ export class HitDrill implements Mode {
     this.world.step([input, null]);
 
     for (const e of this.world.drainEvents()) {
+      if (e.type === 'contact') this.shuttleView.hit(e.shot);
       if (e.type === 'contact' && e.side === 1) {
         this.playerView.strike(this.world.players[0], e.contact, e.shot);
         this.contact = e;

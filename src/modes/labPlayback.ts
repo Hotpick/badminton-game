@@ -126,9 +126,13 @@ export class LabPlayback {
     // Удари: так само, як режими реагують на подію contact після кроку сима.
     for (const e of this.rally.events) {
       if (e.step > i || this.struck.has(e.step) || !e.pos) continue;
-      if (e.kind === 'contact') this.p1View.strike(frames[e.step].p1, e.pos, this.rally.shot);
-      else if (e.kind === 'p2-contact' && this.p2View && e.shot) this.p2View.strike(frames[e.step].p2!, e.pos, e.shot);
-      else continue;
+      if (e.kind === 'contact') {
+        this.p1View.strike(frames[e.step].p1, e.pos, this.rally.shot);
+        this.shuttleView.hit(this.rally.shot);
+      } else if (e.kind === 'p2-contact' && this.p2View && e.shot) {
+        this.p2View.strike(frames[e.step].p2!, e.pos, e.shot);
+        this.shuttleView.hit(e.shot);
+      } else continue;
       this.struck.add(e.step);
     }
 

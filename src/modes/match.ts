@@ -199,6 +199,7 @@ export class MatchMode implements Mode {
       if (e.type === 'contact') {
         const id = idOf(e.side);
         this.views[id].strike(this.world.players[id], e.contact, e.shot);
+        this.shuttleView.hit(e.shot);
         this.shots++;
         if (this.phase === 'serve') {
           this.world.confine = [null, null];
