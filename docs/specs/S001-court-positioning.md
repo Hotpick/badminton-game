@@ -284,6 +284,12 @@ Each one has a test whose name carries its id, unless marked `(manual)`.
 - **S001-I9** (manual) The order of AI levels survives every stage: Hard beats Medium beats Easy
   with a clear gap (`mechanics.md` §11, re-measured with the audit).
 - **S001-I10** (manual) The same rules apply to the human and the AI.
+- **S001-I11** Flat in the front zone with contact below `ATTACK_LIFT.belowZ` is an attacking lift; from
+  tape height it stays a push. Readiness changes only its scatter, never the shot.
+- **S001-I12** The AI judges position from where the opponent will be: 0 on or behind their base, 1 at
+  the net, and an opponent already running back counts as less out of position.
+- **S001-I13** Stronger AI levels punish position more and return to their base more strictly
+  (`punish` grows, `returnDelay` and `returnError` shrink from Easy to Hard).
 
 ## 9. Changelog
 
@@ -292,3 +298,6 @@ Each one has a test whose name carries its id, unless marked `(manual)`.
 - 2026-12-17 — E2 done: shared dynamic base, marker, auto-return to the base.
 - 2026-12-17 — Moved from `docs/court-positioning.md` into the spec registry as S001; invariants
   I1–I10 written for E1–E2. E3 invariants are added when E3 lands.
+- 2026-12-17 — E3 done: attacking lift from the net, the AI chooses its shot ~0.65 s before contact,
+  punishes an opponent out of position, Hard plays against the run, return discipline by level.
+  Invariants I11–I13 added.

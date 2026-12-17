@@ -120,6 +120,16 @@ export interface ContactContext {
  * Ціна запізнення (docs/court-positioning.md §3.2): готовність ≥ `full` — усе; від `half` — смеш лише
  * половинний; нижче — Сильний зверху стає атакуючим кліаром, а кліар коротшає. Якість — множник за рівнем.
  */
+/**
+ * Плаский від сітки (docs/court-positioning.md §3.5): з висоти сітки — push; глибоко нижче сітки
+ * пласко не зіграєш — виходить атакуючий ліфт за спину суперника. Поспіх додає йому розкиду (м).
+ */
+export const ATTACK_LIFT = {
+  /** Нижче цієї висоти контакту Flat у передній зоні — атакуючий ліфт, м. */
+  belowZ: 1.2,
+  extraSpread: { ready: 0, late: 0.3, rushed: 0.6 },
+} as const;
+
 export const READINESS = {
   full: 0.8,
   half: 0.4,
@@ -226,10 +236,11 @@ export function resolveShot(ctx: ContactContext): ShotType {
       return 'clear';
     case 'flat':
       if (stroke === 'overhead') return 'clear-att';
-      if (stroke === 'side') return zone === 'front' ? 'push' : 'drive';
+      if (zone === 'front') return ctx.contact.z < ATTACK_LIFT.belowZ ? 'lift-att' : 'push';
+      if (stroke === 'side') return 'drive';
       // Контрдрайв: на атаку плаский удар з будь-якої висоти нижче голови — драйв, а не підйом.
-      if (zone !== 'front' && defending(ctx)) return 'drive';
-      return zone === 'front' ? 'push' : 'lift-att';
+      if (defending(ctx)) return 'drive';
+      return 'lift-att';
     case 'soft':
       if (stroke === 'overhead') {
         if (ctx.slice) return aimsCross(ctx) ? 'slice-drop' : 'reverse-slice';
@@ -353,7 +364,8 @@ export function planShot(type: ShotType, ctx: ContactContext, rand: () => number
   const aimTarget = { x, y: opp * depth };
 
   // Розкид: що гірша якість — то далі від цілі; сильні удари трохи менш точні.
-  const sigma = spec.spread * (1 - q) * (1 - q) + 0.05 + (type.startsWith('smash') ? ctx.power * 0.1 : 0);
+  const sigma = spec.spread * (1 - q) * (1 - q) + 0.05 + (type.startsWith('smash') ? ctx.power * 0.1 : 0)
+    + (type === 'lift-att' ? ATTACK_LIFT.extraSpread[readinessTier(ctx.readiness ?? 1)] : 0);
   const target = { x: aimTarget.x + gauss(rand) * sigma, y: aimTarget.y + gauss(rand) * sigma };
 
   let by = spec.solve(ctx.power);

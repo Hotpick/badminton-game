@@ -204,7 +204,7 @@ Zone is measured from the net: front < 2.3, mid 2.3–4.6, rear > 4.6.
 | Button | Overhead | Side | Under |
 |---|---|---|---|
 | High (J) | Clear | Lift in the front zone, otherwise Clear | Lift |
-| Flat (I) | Attacking clear | Push in front, otherwise Drive | Push in front, otherwise Attacking lift |
+| Flat (I) | Attacking clear | In front: Push from 1.2 m up, Attacking lift below 1.2 m; otherwise Drive | In front: Attacking lift (contact is below 0.9 m); otherwise Attacking lift, or a counter-drive under attack |
 | Soft (K) | Drop (power ≤ 0.55) or Fast drop. With slice: Slice drop (aiming cross) or Reverse slice | Net shot or Cross net in front, otherwise Block | same as side |
 | Power (L) | Net kill (front zone and above the net); rushed → Attacking clear; power < 0.25 → Stick smash; late or power < 0.6 → Half smash; else Smash, or Jump smash in the air | Net kill in front above the net, otherwise Drive | Attacking lift |
 
@@ -264,13 +264,20 @@ The AI is just another controller. It "presses" the same buttons as a person and
    (2.27 / 2.39 / 2.55 by level), and earlier points win ties. So even Easy tries to take high balls
    overhead, where a smash is possible. If the shuttle will pass through its reach anyway, it hits
    from where it stands.
-3. **Shot choice:** a weighted pick by stroke, zone and where the opponent stands. Overhead in the
+3. **Shot choice:** made about 0.65 s before contact (`CHOOSE_LEAD`), late enough to see whether the
+   opponent has recovered to their base. A weighted pick by stroke, zone and where the opponent stands. Overhead in the
    rear court, Power (a smash) weighs `0.35–0.55·aggression + 0.15`. It is the top option against a
    deep opponent; against an opponent at the net, a clear still comes first. Overhead in mid-court,
    Power weighs `0.6·aggression + 0.3`. Under pressure above 0.3 it adds blocks (`1.6·pressure`); from 0.5
    on, below head height and outside the front zone, it adds counter-drives (`1.2·pressure·aggression`).
    An accurate AI lands more of them on Perfect. With probability
    `1 − tactics` all options weigh the same. It aims away from the opponent.
+   **Punishing position** (`outOfPosition`): the opponent's position 0.5 s ahead (from their current
+   speed) is compared with their base. At the net (< 2.4 m) or 1.2 m in front of the base this is 1,
+   and from 0.4 m it starts to rise. It adds a Flat option of weight `1.2·punish·out`: an attacking
+   clear, attacking lift or drive, aimed as deep as possible. It is not added above the net in front or
+   from push height. **Against the run:** with probability `wrongFoot`, if the opponent runs sideways
+   faster than 1 m/s, the AI aims at the opposite corner.
    **Smash tell:** the AI shows its real aim (`aimIntent`); with deception (its `deception` chance)
    the smash shows the other side. As a defender, once the opponent's tell appears it shifts its
    base by `0.35·tell.x·tactics` (up to 0.7 m) toward it, so a fake pulls it the wrong way.
@@ -286,13 +293,14 @@ The AI is just another controller. It "presses" the same buttons as a person and
    shuttle 0.22 s before contact. The lunge carries the body about 1.1 m, so at contact it is about
    0.8 m from the shuttle. In general the AI never aims to stand closer than 0.7 m to the net.
 5. It leaves balls going clearly out. After its own shot it goes back to the same base a human
-   player has (§4, `PlayerState.base`).
+   player has (§4, `PlayerState.base`), but first waits `returnDelay`, and aims at a base off by a
+   random error (σ `returnError`, 60% of it in depth).
 
-| Level | Reaction | Timing σ | Read error | Speed | Split-step | Tactics | Aggression |
-|---|---|---|---|---|---|---|---|
-| Easy | 0.30 s | 65 ms | 0.45 | 78% | 20% | 35% | 0.3 |
-| Medium | 0.22 s | 40 ms | 0.25 | 90% | 60% | 65% | 0.6 |
-| Hard | 0.15 s | 22 ms | 0.10 | 100% | 95% | 90% | 1.0 |
+| Level | Reaction | Timing σ | Read error | Speed | Split-step | Tactics | Aggression | Punish | Against the run | Return delay / error |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Easy | 0.30 s | 65 ms | 0.45 | 78% | 20% | 35% | 0.3 | 0.15 | 0 | 0.35 s / 0.5 m |
+| Medium | 0.22 s | 40 ms | 0.25 | 90% | 60% | 65% | 0.6 | 0.6 | 0 | 0.1 s / 0.2 m |
+| Hard | 0.15 s | 22 ms | 0.10 | 100% | 95% | 90% | 1.0 | 0.9 | 60% | 0 / 0 |
 
 Only Medium and Hard use jump smash, slice and deception (Hard does so 15–30% of the time).
 
@@ -379,3 +387,7 @@ These describe the current numbers, not the design intent.
   front leave Medium 44% overhead (53% of those contacts late) and Hard 69% (was 86%). Level balance
   over 400 rallies: 301 / 366 / 298. With the base at 2.2 m the gap between Hard and Medium shrank to
   275/400, so 2.6 was chosen.
+- **AI punishes position (E3).** Per 80 rallies Medium now plays about 130 attacking clears and lifts,
+  Hard about 110, and 40–46% of the replies to them are late. Against an attacking lift while standing
+  in front, Hard is late on 69% and rushed on 50%. Level balance over 400 rallies: Medium beats Easy
+  324, Hard beats Easy 377, Hard beats Medium 327 (301 / 366 / 298 after E2).

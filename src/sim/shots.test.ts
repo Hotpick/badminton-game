@@ -339,3 +339,31 @@ describe('base after your own shot (docs/court-positioning.md §3.4)', () => {
     expect(baseAfter('clear', { x: -9 }, 1).x).toBe(-BASE_SHIFT.max);
   });
 });
+
+describe('attacking lift from the net (docs/court-positioning.md §3.5)', () => {
+  const front = { family: 'flat' as const, body: { x: 0, y: 1.6 } };
+  it('S001-I11: Flat below 1.2 m in the front zone is an attacking lift; from tape height it stays a push', () => {
+    expect(resolveShot(ctx({ ...front, contact: v3(0, 1.0, 1.0) }))).toBe('lift-att');
+    expect(resolveShot(ctx({ ...front, contact: v3(0, 1.0, 0.5) }))).toBe('lift-att');
+    expect(resolveShot(ctx({ ...front, contact: v3(0, 1.0, 1.4) }))).toBe('push');
+  });
+
+  it('S001-I11: a rushed attacking lift scatters more', () => {
+    const spread = (readiness: number) => {
+      let sum = 0;
+      for (let i = 0; i < 400; i++) {
+        const plan = planShot('lift-att', ctx({ ...front, contact: v3(0, 1.0, 0.8), quality: 0.9, readiness }), seededRand(i + 1));
+        sum += Math.hypot(plan.target.x - plan.aimTarget.x, plan.target.y - plan.aimTarget.y);
+      }
+      return sum / 400;
+    };
+    expect(spread(0.2)).toBeGreaterThan(spread(1) + 0.4);
+  });
+});
+
+function seededRand(seed: number) {
+  return () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+}

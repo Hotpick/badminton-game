@@ -1,7 +1,7 @@
 import { Controller, PlayerInput, ShotFamily, emptyInput } from '../input/types';
 import { COURT, SIM_DT, inSinglesCourt, netHeightAt } from '../sim/constants';
 import { PlayerState, Side, inReach, maxSpeedIn } from '../sim/player';
-import { DEFENCE, incomingPressure, positionError, strokeFor, zoneOf } from '../sim/shots';
+import { ATTACK_LIFT, DEFENCE, incomingPressure, positionError, strokeFor, zoneOf } from '../sim/shots';
 import { SWING } from '../sim/swing';
 import type { Vec3 } from '../sim/vec3';
 import type { World } from '../sim/world';
@@ -40,12 +40,22 @@ export interface AiLevel {
   jumpSmash: number;
   slice: number;
   deception: number;
+  /**
+   * Кара за позицію (docs/court-positioning.md §3.5): вага плаского удару за спину суперника,
+   * що стоїть попереду своєї бази (атакуючий кліар, атакуючий ліфт, драйв).
+   */
+  punish: number;
+  /** Ймовірність зіграти «проти ходу» — у кут, протилежний тому, куди суперник біжить. */
+  wrongFoot: number;
+  /** Дисципліна повернення: скільки чекає після свого удару, перш ніж іти на базу (с), і похибка бази (σ, м). */
+  returnDelay: number;
+  returnError: number;
 }
 
 export const AI_LEVELS: Record<AiLevelId, AiLevel> = {
-  easy: { id: 'easy', name: 'Легкий', reaction: 0.3, timingSigma: 0.065, readError: 0.45, speed: 0.78, splitChance: 0.2, splitSigma: 0.12, tactics: 0.35, aimToLines: 0.45, lineMargin: 0.6, aggression: 0.3, jumpSmash: 0, slice: 0, deception: 0 },
-  medium: { id: 'medium', name: 'Середній', reaction: 0.22, timingSigma: 0.04, readError: 0.25, speed: 0.9, splitChance: 0.6, splitSigma: 0.07, tactics: 0.65, aimToLines: 0.65, lineMargin: 0.3, aggression: 0.6, jumpSmash: 0.1, slice: 0.1, deception: 0.05 },
-  hard: { id: 'hard', name: 'Важкий', reaction: 0.15, timingSigma: 0.022, readError: 0.1, speed: 1, splitChance: 0.95, splitSigma: 0.035, tactics: 0.9, aimToLines: 0.8, lineMargin: 0.12, aggression: 1, jumpSmash: 0.3, slice: 0.3, deception: 0.15 },
+  easy: { id: 'easy', name: 'Легкий', reaction: 0.3, timingSigma: 0.065, readError: 0.45, speed: 0.78, splitChance: 0.2, splitSigma: 0.12, tactics: 0.35, aimToLines: 0.45, lineMargin: 0.6, aggression: 0.3, jumpSmash: 0, slice: 0, deception: 0, punish: 0.15, wrongFoot: 0, returnDelay: 0.35, returnError: 0.5 },
+  medium: { id: 'medium', name: 'Середній', reaction: 0.22, timingSigma: 0.04, readError: 0.25, speed: 0.9, splitChance: 0.6, splitSigma: 0.07, tactics: 0.65, aimToLines: 0.65, lineMargin: 0.3, aggression: 0.6, jumpSmash: 0.1, slice: 0.1, deception: 0.05, punish: 0.6, wrongFoot: 0, returnDelay: 0.1, returnError: 0.2 },
+  hard: { id: 'hard', name: 'Важкий', reaction: 0.15, timingSigma: 0.022, readError: 0.1, speed: 1, splitChance: 0.95, splitSigma: 0.035, tactics: 0.9, aimToLines: 0.8, lineMargin: 0.12, aggression: 1, jumpSmash: 0.3, slice: 0.3, deception: 0.15, punish: 0.9, wrongFoot: 0.6, returnDelay: 0, returnError: 0 },
 };
 
 /** Рішення про удар. aim — у світових координатах: x — убік, y > 0 — глибше (до задньої лінії суперника). */
@@ -82,6 +92,21 @@ interface Plan {
  * за `launch` м від точки контакту і робить випад за `lead` с до удару. Випад несе тіло ≈ 1.1 м,
  * тож у момент контакту воно ≈ 0.8 м від волана (ідеал `positionError` — 0.75 м) і ≈ 1 м від сітки.
  */
+/** За скільки до контакту AI обирає удар: досить пізно, щоб бачити, чи суперник повернувся на базу, і раніше за найдовший набір сили, с. */
+const CHOOSE_LEAD = SWING.chargeFull + 0.15;
+
+/**
+ * Наскільки суперник не на позиції в момент нашого удару: 0 — на базі або глибше, 1 — далеко попереду
+ * неї (чи взагалі біля сітки). Позицію прогнозуємо на `lead` с уперед з поточної швидкості (не далі 0.5 с).
+ */
+export function outOfPosition(opp: Pick<PlayerState, 'pos' | 'vel' | 'base'>, lead: number): number {
+  const t = Math.min(Math.max(lead, 0), 0.5);
+  const depth = Math.abs(opp.pos.y + opp.vel.y * t);
+  if (depth < 2.4) return 1;
+  const ahead = Math.abs(opp.base.y) - depth;
+  return Math.max(0, Math.min(1, (ahead - 0.4) / 0.8));
+}
+
 export const AI_LUNGE = {
   lead: 0.22,
   launch: 2.0,
@@ -134,8 +159,11 @@ export class AiPlayer implements Controller {
 
   /** База — спільна з людиною: її ставить World після власного удару (`baseAfter`). */
   private get base(): { x: number; y: number } {
-    return this.me.base;
+    const b = this.me.base;
+    return { x: b.x + this.baseError.x, y: b.y + this.baseError.y };
   }
+  /** Похибка бази після свого удару (`returnError`): слабший AI стає «приблизно туди». */
+  private baseError = { x: 0, y: 0 };
 
   private get me(): PlayerState {
     return this.world.playerOf(this.side);
@@ -157,6 +185,10 @@ export class AiPlayer implements Controller {
       this.plan = null;
       this.splitAt = null;
       this.splitDone = false;
+      if (w.shuttle.phase === 'flight' && w.lastHitter === this.side) {
+        const e = this.level.returnError;
+        this.baseError = { x: gauss(this.rand) * e, y: gauss(this.rand) * e * 0.6 };
+      }
     }
 
     if (w.server === this.side) return this.serve(input);
@@ -172,6 +204,9 @@ export class AiPlayer implements Controller {
       // (і помиляється, якщо показ був обманом).
       const tell = w.tell[this.side === 1 ? 1 : 0];
       const lean = tell ? Math.max(-0.7, Math.min(0.7, tell.x * 0.35 * this.level.tactics)) : 0;
+      // Дисципліна: слабший AI ще мить милується своїм ударом, перш ніж повертатися.
+      const own = s.phase === 'flight' && w.lastHitter === this.side;
+      if (own && !tell && s.flightTime < this.level.returnDelay) return input;
       this.moveTo(input, { x: this.base.x + lean, y: this.base.y }, tell ? 1 : 0.85);
       return input;
     }
@@ -196,13 +231,14 @@ export class AiPlayer implements Controller {
     const left = plan.hitAt - now;
     const dist = Math.hypot(plan.stand.x - me.pos.x, plan.stand.y - me.pos.y);
 
-    // Удар: вибір і натиск заздалегідь (набір сили), відпуск — у розрахований момент.
-    plan.choice ??= this.chooseShot(plan.contact, this.incomingSpeed(plan.hitAt));
+    // Удар: вибір — незадовго до набору сили (щоб бачити, чи суперник уже повернувся на базу),
+    // натиск заздалегідь (набір сили), відпуск — у розрахований момент.
+    if (!plan.choice && left <= CHOOSE_LEAD) plan.choice = this.chooseShot(plan.contact, this.incomingSpeed(plan.hitAt), left);
     const c = plan.choice;
-    const chargeTime = Math.max(0.08, c.power * SWING.chargeFull);
+    const chargeTime = c ? Math.max(0.08, c.power * SWING.chargeFull) : 0;
     // Заряд прив'язує до місця: заряджати, лише коли вже під воланом; запізнився — слабший удар.
     const set = dist < 0.45 || left <= 0.14;
-    if (!this.holding && !me.swing && left <= chargeTime + 0.04 && set) {
+    if (c && !this.holding && !me.swing && left <= chargeTime + 0.04 && set) {
       this.holding = c.family;
       input.shotPressed = c.family;
     }
@@ -220,13 +256,14 @@ export class AiPlayer implements Controller {
       input.lungePressed = true;
       const d = Math.max(dist, 1e-6);
       input.move = { x: (plan.stand.x - me.pos.x) / d, y: (plan.stand.y - me.pos.y) / d };
-    } else if (c.jump && me.mode === 'ground' && dist < 0.35 && left < 0.34 && left > 0.26) {
+    } else if (c?.jump && me.mode === 'ground' && dist < 0.35 && left < 0.34 && left > 0.26) {
       input.explosivePressed = true;
       input.explosive = true;
     } else {
       this.moveTo(input, plan.stand, 1);
     }
 
+    if (!c) return input;
     if (this.holding && me.swing?.phase === 'charge' && me.swing.swingAt === null) {
       // Той самий ідеальний момент, за яким World оцінює таймінг (з урахуванням уже пройденого шляху).
       const delay = c.deception ? SWING.deceptionDelay : 0;
@@ -427,9 +464,10 @@ export class AiPlayer implements Controller {
     return 0;
   }
 
-  private chooseShot(contact: Vec3, incoming = 0): ShotChoice {
+  private chooseShot(contact: Vec3, incoming = 0, lead = CHOOSE_LEAD): ShotChoice {
     const L = this.level;
     const opp = this.opp.pos;
+    const out = outOfPosition(this.opp, lead);
     const oppDepth = Math.abs(opp.y);
     const oppDeep = oppDepth > 4.2;
     const oppFront = oppDepth < 2.8;
@@ -442,7 +480,10 @@ export class AiPlayer implements Controller {
     const awayX = Math.abs(opp.x) > 0.4 ? -Math.sign(opp.x) : r() < 0.5 ? -1 : 1;
     const tactical = r() < L.tactics;
     const sx = tactical ? awayX : r() < 0.5 ? -1 : 1;
-    const aimX = sx * (0.35 + 0.65 * L.aimToLines) * (tactical ? 1 : r());
+    let aimX = sx * (0.35 + 0.65 * L.aimToLines) * (tactical ? 1 : r());
+    // Проти ходу: суперник біжить убік — у протилежний кут.
+    const runX = this.opp.vel.x;
+    if (Math.abs(runX) > 1 && r() < L.wrongFoot) aimX = -Math.sign(runX) * (0.35 + 0.65 * L.aimToLines);
 
     type Opt = [ShotFamily, number];
     let opts: Opt[];
@@ -465,6 +506,10 @@ export class AiPlayer implements Controller {
       if (zone === 'front') opts = oppDeep ? [['soft', 0.7], ['high', 0.3]] : oppFront ? [['high', 0.8], ['soft', 0.2]] : [['soft', 0.5], ['high', 0.5]];
       else opts = [['high', 0.75], ['soft', 0.25]];
     }
+    // Кара за позицію: суперник попереду своєї бази — плаский за спину (атакуючий кліар чи ліфт, драйв).
+    // Не з-над сітки (там добивання) і не з висоти push біля сітки.
+    const flatGoesDeep = !(zone === 'front' && (stroke === 'overhead' ? aboveNet : contact.z >= ATTACK_LIFT.belowZ));
+    if (out > 0 && flatGoesDeep) opts.push(['flat', 1.2 * L.punish * out]);
     // Під тиском (смеш, kill): блок — надійно; контрдрайв (плаский) — ризик, що окупається лише при Perfect,
     // тож його частіше обирає точніший і агресивніший AI; лифт уже є серед базових варіантів.
     const pressure = incomingPressure(incoming);
@@ -495,7 +540,8 @@ export class AiPlayer implements Controller {
       depth = 0;
     } else {
       power = 0.7;
-      depth = 0.3;
+      // Кара за позицію — якомога глибше.
+      depth = out > 0.3 && flatGoesDeep ? 0.6 : 0.3;
     }
     const overheadDrop = family === 'soft' && stroke === 'overhead';
     const smash = family === 'power' && stroke === 'overhead';

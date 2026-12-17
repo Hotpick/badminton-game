@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SIM_DT } from '../sim/constants';
 import { solveForApex } from '../sim/trajectory';
 import { World } from '../sim/world';
-import { AI_LEVELS, AiLevelId, AiPlayer } from './aiPlayer';
+import { AI_LEVELS, AiLevelId, AiPlayer, outOfPosition } from './aiPlayer';
 import { playRally, seeded } from './sim.testutil';
 
 function series(a: AiLevelId, b: AiLevelId, n: number) {
@@ -61,5 +61,29 @@ describe('AI player', () => {
     w.assist[1] = { autoReturn: true, autoTiming: true, autoSplit: true };
     new AiPlayer(w, -1, AI_LEVELS.hard);
     expect(w.assist[1]).toEqual({ autoReturn: false, autoTiming: false, autoSplit: false });
+  });
+});
+
+describe('AI punishes position (docs/court-positioning.md §3.5)', () => {
+  const opp = (y: number, vy = 0, baseY = 3.6) => ({ pos: { x: 0, y }, vel: { x: 0, y: vy }, base: { x: 0, y: baseY } });
+
+  it('S001-I12: an opponent on their base is in position; one at the net or well in front of the base is not', () => {
+    expect(outOfPosition(opp(3.6), 0.6)).toBe(0);
+    expect(outOfPosition(opp(4.5), 0.6)).toBe(0);
+    expect(outOfPosition(opp(1.2), 0.6)).toBe(1);
+    expect(outOfPosition(opp(2.6), 0.6)).toBeGreaterThan(0.5);
+    expect(outOfPosition(opp(-1.2, 0, -3.6), 0.6)).toBe(1);
+  });
+
+  it('S001-I12: reads where the opponent will be: running back to the base counts', () => {
+    expect(outOfPosition(opp(2.6, 3), 0.6)).toBeLessThan(outOfPosition(opp(2.6, 0), 0.6));
+  });
+
+  it('S001-I13: stronger levels punish more and return to base more strictly', () => {
+    const { easy, medium, hard } = AI_LEVELS;
+    expect(easy.punish).toBeLessThan(medium.punish);
+    expect(medium.punish).toBeLessThan(hard.punish);
+    expect(easy.returnDelay).toBeGreaterThan(hard.returnDelay);
+    expect(easy.returnError).toBeGreaterThan(hard.returnError);
   });
 });
