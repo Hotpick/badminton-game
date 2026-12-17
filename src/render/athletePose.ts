@@ -656,7 +656,9 @@ export class AthletePose {
           point = flightFoot;
         }
         const ahead = smooth(0.55, 1, p.mode === 'jump' ? jump : split) * 0.052;
-        point = lerp(start, add(point, velocity, ahead), rise);
+        // Згладжена швидкість: сим обнуляє швидкість у повітрі, коли гравець упирається в сітку чи межу,
+        // і сира `p.vel` перекидала стопи на 16 см за кадр.
+        point = lerp(start, add(point, this.velocity, ahead), rise);
         swinging = point.z > 1e-6;
       } else if (kicking) {
         const target = add(home(s), local(0, s * 0.12));
@@ -723,17 +725,19 @@ export class AthletePose {
           const gap = dot(sub(target, other.point), across) * s;
           target = add(target, across, Math.max(0, 0.2 - gap) * s);
         }
+        // У приставному кроці задня стопа наближається до передньої,
+        // але не перетинає її. Звичайний крок не перетинає опорну ногу; виняток — лише крок-кросовер.
+        // Обмежуємо ціль, а не точку: стопа, що стартує зі схрещеної стійки, переходить на свій бік
+        // за крок, а не стрибком за кадр (було 19 см за кадр). Опорна стоїть — лерп між двома точками
+        // по свій бік від неї теж лишається по свій бік.
+        if (plain && chasse > 0) {
+          const gap = (target.x - other.point.x) * p.side * s;
+          target.x += Math.max(0, 0.192 * chasse - gap) * p.side * s * chasse;
+        }
         point = lerp(f.point, target, (progress - prev) / Math.max(1e-8, 1 - prev));
         const arc = (u: number) => Math.sin(Math.PI * Math.min(1, Math.max(0, u) / settle)) ** 2;
         // Розплутуючи стійку, стопа обходить опорну позаду (та стоїть попереду).
         point = add(point, face, 0.1 * f.cross * (arc(t) - arc((f.elapsed - dt) / f.duration)));
-        // У приставному кроці задня стопа наближається до передньої,
-        // але не перетинає її. Для обмеження рухаємо лише підняту ногу.
-        // Звичайний крок не перетинає опорну ногу; виняток — лише крок-кросовер.
-        if (plain && chasse > 0) {
-          const gap = (point.x - other.point.x) * p.side * s;
-          point.x += Math.max(0, 0.192 * chasse - gap) * p.side * s * chasse;
-        }
         point.z = (0.068 + 0.102 * run - 0.046 * chasse) * Math.sin(Math.PI * t) ** 1.35;
         if (t >= 1) f.duration = 0;
         swinging = true;
@@ -743,9 +747,14 @@ export class AthletePose {
         // Запас згину перед приземленням. Після контакту коригуємо висоту
         // таза, а не позицію взуття. Досяжність рахуємо від уже опущеного
         // таза, тож відстала стопа не перескакує до нього за один кадр.
-        const reach = Math.sqrt(Math.max(0.001, 0.955 ** 2 - (point.z - socket.z + this.sink) ** 2));
-        const horizontal = limit(v3(point.x - socket.x, point.y - socket.y), reach);
-        point = v3(socket.x + horizontal.x, socket.y + horizontal.y, Math.max(0, point.z));
+        // Стопа, що ще не відірвалась (перший кадр ножиць чи випаду), стоїть: якщо таз пішов угору,
+        // його опускає `sink`, а не тягне взуття по корту (було до 5 см за кадр).
+        if (point.z > 1e-6 || f.point.z > 1e-6) {
+          const reach = Math.sqrt(Math.max(0.001, 0.955 ** 2 - (point.z - socket.z + this.sink) ** 2));
+          const horizontal = limit(v3(point.x - socket.x, point.y - socket.y), reach);
+          point = v3(socket.x + horizontal.x, socket.y + horizontal.y, point.z);
+        }
+        point = v3(point.x, point.y, Math.max(0, point.z));
         f.yaw = rotate(f.yaw, yaw, 13);
       }
       f.point = point;
