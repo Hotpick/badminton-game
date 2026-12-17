@@ -44,7 +44,7 @@ describe('world', () => {
     expect(early.quality).toBeLessThan(releaseClear(0)!.quality);
   });
 
-  it('a smash at a standing player hits the body', () => {
+  it('a smash at a standing player flies through the body and lands in', () => {
     const w = new World();
     const me = w.players[0];
     me.pos = { x: 0, y: 3.6 };
@@ -57,7 +57,9 @@ describe('world', () => {
       w.step([emptyInput(), null]);
       events.push(...w.drainEvents());
     }
-    expect(events.some((e) => e.type === 'body' && e.side === 1)).toBe(true);
+    // Влучання в тіло не рахується: волан пролітає крізь гравця й падає в полі за ним.
+    const land = events.find((e) => e.type === 'land');
+    expect(land?.type === 'land' && land.in && land.pos.y > me.pos.y).toBe(true);
   });
 
   it('hit button lunges by itself for a low shuttle just out of standing reach', () => {

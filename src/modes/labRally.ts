@@ -42,11 +42,12 @@ export interface LabFrame {
   held: boolean;
 }
 
-export type BodyVerdict = 'returned' | 'body' | 'body-then-contact' | 'missed';
+/** Сценарій «удар у тіло AI»: відбив чи ні (влучання в тіло не рахується — волан пролітає крізь гравця). */
+export type BodyVerdict = 'returned' | 'missed';
 
 export interface LabEvent {
   step: number;
-  kind: 'feed' | 'contact' | 'p2-contact' | 'body' | 'land';
+  kind: 'feed' | 'contact' | 'p2-contact' | 'land';
   pos?: Vec3;
   shot?: ShotType;
   speed?: number;
@@ -569,7 +570,7 @@ export function buildLabRally(opts: LabOptions): LabRally {
   let bodyVerdict: BodyVerdict | null = null;
 
   if (opts.scenario === 'body') {
-    // Справжній World з AI-суперником: перевіряємо подію «тіло» проти відбиття.
+    // Справжній World з AI-суперником: чи відіб'є AI удар у тіло.
     const w = new World();
     w.rand = labRandom(opts.seed * 31 + 5);
     const ai = new AiPlayer(w, -1, AI_LEVELS.hard, labRandom(opts.seed * 13 + 2));
@@ -579,16 +580,11 @@ export function buildLabRally(opts: LabOptions): LabRally {
     const idle = structuredClone(w.players[1]);
     p2Frames = Array.from({ length: contactStep + 1 }, () => idle);
     outPath = [{ pos: clone(contact), vel: clone(out.vel) }];
-    let body = false;
     for (let i = contactStep + 1; i <= total; i++) {
       w.step([null, ai.poll()]);
       for (const e of w.drainEvents()) {
-        if (e.type === 'body') {
-          body = true;
-          bodyVerdict ??= 'body';
-          events.push({ step: i, kind: 'body', pos: clone(e.pos) });
-        } else if (e.type === 'contact' && e.side === -1) {
-          bodyVerdict = body ? 'body-then-contact' : (bodyVerdict ?? 'returned');
+        if (e.type === 'contact' && e.side === -1) {
+          bodyVerdict ??= 'returned';
           events.push({ step: i, kind: 'p2-contact', pos: clone(e.contact), shot: e.shot, speed: e.speed });
         } else if (e.type === 'land') {
           bodyVerdict ??= 'missed';

@@ -73,12 +73,11 @@ it('fixed contact point and target are respected', () => {
   expect(r.target).toEqual({ x: 1.5, y: -4.5 });
 });
 
-it('body scenario: AI either returns or takes it on the body, never both', () => {
+it('body scenario: hard AI returns a smash at its body', () => {
   const preset = SHOT_PRESETS.find((p) => p.id === 'smash')!;
   const verdicts = new Set<string>();
   for (let seed = 1; seed <= 10; seed++) {
     const r = buildLabRally({ seed, preset, hand: 'auto', contact: null, target: null, scenario: 'body' });
-    expect(r.bodyVerdict, `seed ${seed}`).not.toBe('body-then-contact');
     verdicts.add(r.bodyVerdict ?? 'none');
   }
   expect(verdicts.has('returned')).toBe(true);

@@ -51,8 +51,6 @@ const SPEEDS = [1, 0.5, 0.25, 0.1];
 const HAND_LABEL: Record<LabHand, string> = { auto: 'авто', fh: 'forehand', rth: 'через голову', bh: 'backhand' };
 const VERDICT: Record<string, string> = {
   returned: '<span class="ok">AI відбив</span>',
-  body: '<span class="warn">Влучання в тіло</span>',
-  'body-then-contact': '<span class="bad">БАГ: тіло, а потім відбив</span>',
   missed: '<span class="warn">AI не дістав</span>',
 };
 

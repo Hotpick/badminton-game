@@ -147,11 +147,10 @@ export function serveSpot(side: Side, right: boolean, receiver: boolean): { x: n
 // Підсумок розіграшу
 // ---------------------------------------------------------------------------------------------
 
-export type RallyEnd =
-  | { kind: 'land'; x: number; y: number; hitNet: boolean; hitter: PlayerId | null; serve: boolean }
-  | { kind: 'body'; hitBy: PlayerId; hitter: PlayerId };
+/** Розіграш закінчується лише приземленням волана: влучання в тіло не рахується (волан пролітає крізь гравця). */
+export type RallyEnd = { kind: 'land'; x: number; y: number; hitNet: boolean; hitter: PlayerId | null; serve: boolean };
 
-export type FaultReason = 'in' | 'out' | 'net' | 'body' | 'serve-box' | 'no-return';
+export type FaultReason = 'in' | 'out' | 'net' | 'serve-box' | 'no-return';
 
 export interface RallyResult {
   winner: PlayerId;
@@ -160,7 +159,6 @@ export interface RallyResult {
 
 /** Хто виграв розіграш і чому. `m` потрібен для перевірки поля подачі. */
 export function judgeRally(m: MatchState, end: RallyEnd): RallyResult {
-  if (end.kind === 'body') return { winner: end.hitter, reason: 'body' };
   const { x, y, hitNet, hitter, serve } = end;
   if (hitter === null) return { winner: other(m.server), reason: 'no-return' };
   const opp = other(hitter);

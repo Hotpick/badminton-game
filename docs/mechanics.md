@@ -22,7 +22,8 @@ court (0 is the net, `+y` is P1's half at the bottom of the screen), `z` is heig
 5. **Contact.** On the first simulation tick inside the window where the shuttle is within racket reach,
    the game scores the hit (timing × position × balance × pressure). The button plus the contact
    context decide the shot type. Aim and quality decide where it lands.
-6. **The rally ends** when the shuttle lands, hits the net, or hits a player's body.
+6. **The rally ends** when the shuttle lands or hits the net. Body hits don't exist: the shuttle
+   flies through players (§8).
    The winner of the rally scores and serves next.
 
 The simulation runs at a fixed 120 Hz (`SIM_DT = 1/120`) and is deterministic for a given random seed.
@@ -90,8 +91,6 @@ An overhead power shot hit in the air becomes a *jump smash*.
 **Racket reach** (`reachVolume`, `inReach`). A cylinder of radius 1.35 around the body, from 0.25 m up
 to shoulder height (1.45 m). Above that, a dome reaching about 2.75 m. During a lunge the reach shifts
 0.55 forward and 0.45 lower, grows by 0.15, and the lowest reachable point drops to 0.05 m.
-
-**Body.** A cylinder of radius 0.25, from 0.1 to 1.75 m above the feet (§8).
 
 ---
 
@@ -208,11 +207,10 @@ towards the centre line or the side line.
 - **Faults:**
   - *out:* lands outside the singles court;
   - *net:* hits the net, or doesn't cross it;
-  - *serve-box:* the serve lands outside the diagonal box (from the short service line to the back line);
-  - *body:* the shuttle touches the opponent's body. That opponent loses the point.
-- **Body exception:** while a player's swing is still charging or in its window, the shuttle only
-  counts as a body hit once it reaches the torso (0.1 in front of the body centre). Before that, the
-  racket can still take it.
+  - *serve-box:* the serve lands outside the diagonal box (from the short service line to the back line).
+- **No body hits** (removed on 2026-12-17). The shuttle doesn't collide with players. It flies through
+  and the landing decides the rally. A smash at a player who doesn't return it still lands in, so it
+  is still a winner. The racket can take the shuttle right up to the torso.
 - After each point there is a 1.8 s pause, then both players are placed for the next serve.
   There is no time limit on serving.
 
@@ -277,8 +275,11 @@ These describe the current numbers, not the design intent.
 - **AI levels (120 rallies each, after the fix):** Medium beats Easy 98/120, Hard beats Easy 110/120,
   Hard beats Medium 93/120. Before the fix these were 79, 97 and 78.
 - **Rally length:** about 12–13 shots on average between AIs (was 9–10 before the timing fix).
-- **How rallies end:** 17–30% are body hits (common endings: drive→body, lift→body). Only 2–15% are
-  out or net. The rest are winners that land in.
+- **How rallies end:** before body hits were removed, 17–30% of rallies ended on the body; after the
+  timing fix it was 14%, mostly smashes and net kills at a player with no swing. Now about 80% are
+  winners that land in and 15–25% are out or net (120 rallies per pairing). The most common last shots
+  are net kills, blocks, net shots and lifts. Between AIs, rallies average 11–15 shots, and a few run
+  past 40 shots.
 - **Smashes are rare:** per about 600 shots — Easy 1, Medium 8, Hard 18.
   Clears, drives, net shots, pushes and lifts dominate.
 - **Time to react** (time from one hit to the next): after a drive about 0.51 s on median

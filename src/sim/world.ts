@@ -66,14 +66,11 @@ export interface LandEvent {
   in: boolean;
 }
 
-/** Волан влучив у тіло гравця `side` (помилка цього гравця). */
-export interface BodyEvent {
-  type: 'body';
-  side: Side;
-  pos: Vec3;
-}
-
-export type WorldEvent = ContactEvent | LandEvent | BodyEvent | { type: 'whiff'; side: Side } | { type: 'swing'; side: Side };
+/**
+ * Влучання в тіло не рахується: волан пролітає крізь гравця, розіграш вирішує місце приземлення
+ * (смеш у тіло, який не відбили, й так падає в полі).
+ */
+export type WorldEvent = ContactEvent | LandEvent | { type: 'whiff'; side: Side } | { type: 'swing'; side: Side };
 
 export interface PlayerAssist extends Assist {
   /** Відпуск кнопки раніше за ідеальний момент — замах сам чекає на волан. */
@@ -103,8 +100,6 @@ export class World {
   confine: [Box | null, Box | null] = [null, null];
   /** Чи поточний політ — це подача (для правил). */
   serveInFlight = false;
-  /** Волан уже влучив у тіло в цьому польоті. */
-  private bodyHit = false;
   /**
    * Траєкторія поточного польоту, порахована один раз при ударі (той самий інтегратор, тож збігається з грою).
    * samples[k] — позиція в момент pathT0 + k·SIM_DT.
@@ -166,7 +161,7 @@ export class World {
 
   /** Решта траєкторії поточного польоту: [час, позиція]. Порожньо, якщо волан не летить. */
   futurePath(horizon = Infinity): { t: number; pos: Vec3 }[] {
-    if (this.shuttle.phase !== 'flight' || this.bodyHit) return [];
+    if (this.shuttle.phase !== 'flight') return [];
     const k0 = Math.max(0, Math.round((this.time - this.pathT0) / SIM_DT));
     const out: { t: number; pos: Vec3 }[] = [];
     for (let k = k0; k < this.path.length; k++) {
@@ -196,7 +191,6 @@ export class World {
     this.lastHitter = hitter;
     this.server = null;
     this.serveInFlight = false;
-    this.bodyHit = false;
   }
 
   /** Дати волан гравцю для подачі. */
@@ -247,32 +241,6 @@ export class World {
     }
 
     for (let i = 0; i < 2; i++) this.tryContact(i as 0 | 1, inputs[i] ?? emptyInput());
-    this.checkBody();
-  }
-
-  /** Волан влучив у тіло суперника того, хто бив (циліндр навколо тіла). */
-  private checkBody(): void {
-    const s = this.shuttle;
-    if (s.phase !== 'flight' || this.bodyHit) return;
-    for (const p of this.players) {
-      if (p.side === this.lastHitter || s.pos.y * p.side <= 0) continue;
-      const d = Math.hypot(s.pos.x - p.pos.x, s.pos.y - p.pos.y);
-      // Замах ще може встигнути: волан перед тулубом береться ракеткою, а не тілом.
-      // Тілом рахуємо, лише коли волан дійшов до самого тулуба.
-      const sw = p.swing;
-      const ready = sw !== null && !sw.contacted && sw.phase !== 'recover';
-      const forward = -p.side * (s.pos.y - p.pos.y);
-      if (ready && forward > PLAYER.torsoDepth) continue;
-      if (d <= PLAYER.bodyRadius && s.pos.z >= p.z + 0.1 && s.pos.z <= p.z + 1.75) {
-        this.bodyHit = true;
-        this.events.push({ type: 'body', side: p.side, pos: clone(s.pos) });
-        // Волан відскакує від тіла й падає.
-        s.vel.x *= -0.1;
-        s.vel.y *= -0.1;
-        s.vel.z = 0;
-        return;
-      }
-    }
   }
 
   private stepPlayerSwing(i: 0 | 1, input: PlayerInput): void {
@@ -408,7 +376,7 @@ export class World {
    * Цим самим моментом AI вирішує, коли відпустити кнопку.
    */
   idealSwingTime(p: PlayerState): number | null {
-    if (this.shuttle.phase !== 'flight' || this.bodyHit || this.lastHitter === p.side) return null;
+    if (this.shuttle.phase !== 'flight' || this.lastHitter === p.side) return null;
     const trail = this.trail[p.side === 1 ? 0 : 1];
     const kNow = Math.round((this.time - this.pathT0) / SIM_DT);
     let best: { t: number; err: number } | null = null;
@@ -437,7 +405,6 @@ export class World {
     } else {
       const s = this.shuttle;
       if (s.phase !== 'flight' || this.lastHitter === p.side) return;
-      if (this.bodyHit) return; // волан уже влучив у тіло — розіграш закінчено
       if (s.pos.y * p.side <= 0) return; // ще не перелетів сітку
       if (!inReach(p, s.pos)) return;
       contact = clone(s.pos);
@@ -473,7 +440,6 @@ export class World {
     const sol = solvePlan(plan, contact, p.side);
     this.server = null;
     this.serveInFlight = serving;
-    this.bodyHit = false;
     launchShuttle(this.shuttle, contact, sol.vel);
     this.cachePath(contact, sol.vel);
     this.lastHitter = p.side;

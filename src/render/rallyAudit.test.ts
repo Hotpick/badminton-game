@@ -55,9 +55,9 @@ it('keeps legs and pelvis continuous through real AI rallies', () => {
           const p = w.players[i];
           w.confine = [null, null];
           hits[i] = { point: { ...e.contact }, shot: e.shot, forehand: p.swing?.forehand ?? true, at: p.time };
-        } else if ((e.type === 'land' || e.type === 'body') && ended < 0) {
+        } else if (e.type === 'land' && ended < 0) {
           ended = t;
-          const winner: Side = e.type === 'body' ? (-e.side as Side) : e.in ? (e.lastHitter ?? 1) : (-(e.lastHitter ?? 1) as Side);
+          const winner: Side = e.in ? (e.lastHitter ?? 1) : (-(e.lastHitter ?? 1) as Side);
           for (const i of [0, 1]) reacts[i] = { won: w.players[i].side === winner, at: w.players[i].time };
         }
       }

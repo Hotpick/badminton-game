@@ -178,8 +178,6 @@ export class LabPlayback {
       if (e.kind === 'land') {
         const color = r.outcome === 'in' ? COLORS.in : r.outcome === 'net' ? COLORS.netHit : COLORS.out;
         groundCircle(g, e.pos.x, e.pos.y, 0.18, 12).stroke({ color, width: 1, pixelLine: true });
-      } else if (e.kind === 'body') {
-        groundCircle(g, e.pos.x, e.pos.y, 0.25, 12).stroke({ color: COLORS.out, width: 1, pixelLine: true });
       }
     }
   }

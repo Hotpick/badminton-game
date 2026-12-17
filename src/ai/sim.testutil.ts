@@ -18,7 +18,7 @@ export function seeded(seed: number) {
 export interface RallyResult {
   winner: Side;
   shots: number;
-  reason: 'in' | 'out' | 'net' | 'body' | 'timeout';
+  reason: 'in' | 'out' | 'net' | 'timeout';
   timings: string[];
   types: string[];
 }
@@ -47,8 +47,6 @@ export function playRally(a: AiLevelId, b: AiLevelId, seed: number, server: Side
       } else if (e.type === 'land') {
         const hitter = e.lastHitter ?? 1;
         return { winner: e.in ? hitter : (-hitter as Side), shots, reason: e.in ? 'in' : e.hitNet ? 'net' : 'out', timings, types };
-      } else if (e.type === 'body') {
-        return { winner: (-e.side) as Side, shots, reason: 'body', timings, types };
       }
     }
   }

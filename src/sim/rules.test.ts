@@ -115,9 +115,6 @@ describe('judging a rally', () => {
     expect(judgeRally(m, { kind: 'land', x: -1, y: -1.5, hitNet: false, hitter: 0, serve: true })).toEqual({ winner: 1, reason: 'serve-box' });
     expect(judgeRally(m, { kind: 'land', x: -1, y: -4, hitNet: false, hitter: 0, serve: true }).winner).toBe(0);
   });
-  it('shuttle hitting a player loses the point for that player', () => {
-    expect(judgeRally(m, { kind: 'body', hitBy: 1, hitter: 0 })).toEqual({ winner: 0, reason: 'body' });
-  });
 });
 
 describe('serve without aim', () => {

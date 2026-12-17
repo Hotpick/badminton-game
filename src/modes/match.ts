@@ -60,7 +60,6 @@ const REASON: Record<FaultReason, string> = {
   in: 'В полі',
   out: 'Аут',
   net: 'Сітка',
-  body: 'Влучання в тіло',
   'serve-box': 'Помилка подачі',
   'no-return': 'Без відповіді',
 };
@@ -220,11 +219,6 @@ export class MatchMode implements Mode {
         const res = judgeRally(this.match, { kind: 'land', x: e.pos.x, y: e.pos.y, hitNet: e.hitNet, hitter, serve: this.world.serveInFlight });
         const color = res.reason === 'in' ? COLORS.in : res.reason === 'net' ? COLORS.netHit : COLORS.out;
         this.landing = { x: e.pos.x, y: e.pos.y, color };
-        this.endRally(res.winner, res.reason);
-      } else if (this.phase === 'rally' && e.type === 'body') {
-        const hitter = idOf(this.world.lastHitter ?? 1);
-        const res = judgeRally(this.match, { kind: 'body', hitBy: idOf(e.side), hitter });
-        this.landing = { x: e.pos.x, y: e.pos.y, color: COLORS.out };
         this.endRally(res.winner, res.reason);
       }
     }
