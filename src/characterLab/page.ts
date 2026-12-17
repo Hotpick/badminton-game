@@ -1,6 +1,7 @@
 import './style.css';
 import { CHARACTER_APPEARANCES, type AppearancePreset } from '../render/characterAppearance';
 import { buildClip, CLIPS, FRAME_RATE, type Animation, type ClipFrame } from './clips';
+import { createRendererComparison, DENSITIES, type Density } from './compare/rendererCompare';
 import { createPreview, VIEWS, type View, type Zoom } from './preview';
 
 const choices = (name: string, values: readonly string[], selected: string) => values.map((value) =>
@@ -36,6 +37,8 @@ root.innerHTML = `
       </div>
     </section>
     <aside class="lab-controls" aria-label="Character controls">
+      <fieldset><legend>Renderer</legend><div class="lab-zooms lab-modes">${choices('mode', ['single', 'compare'], 'single')}</div></fieldset>
+      <fieldset class="lab-density"><legend>Pixel density</legend><div class="lab-zooms">${choices('density', Object.keys(DENSITIES), 'game')}</div></fieldset>
       <fieldset><legend>Appearance</legend><div class="lab-zooms">${choices('appearance', Object.keys(CHARACTER_APPEARANCES), 'blue')}</div></fieldset>
       <fieldset><legend>Animation</legend><div class="lab-animations">${choices('animation', Object.keys(CLIPS), 'idle')}</div></fieldset>
       <fieldset><legend>View</legend><div class="lab-views">${choices('view', Object.keys(VIEWS), 'diagonal')}</div></fieldset>
@@ -55,12 +58,14 @@ const state = {
   animation: 'idle' as Animation, view: 'diagonal' as View, zoom: 4 as Zoom,
   appearance: 'blue' as AppearancePreset,
   frame: 0, playing: false, speed: 1, skeleton: false, joints: false,
+  mode: 'single' as 'single' | 'compare', density: 'game' as Density,
 };
 
 async function start() {
   const host = get('lab-preview');
   const status = get('lab-status');
   const preview = await createPreview(host);
+  const comparison = await createRendererComparison(host);
   const clipCache = new Map<Animation, ClipFrame[]>();
   const frameInput = get<HTMLInputElement>('frame');
   const frameDisplay = get('frame-display');
@@ -81,13 +86,14 @@ async function start() {
       clip = buildClip(state.animation);
       clipCache.set(state.animation, clip);
     }
-    preview.draw(clip[state.frame], state.view, state.zoom, state.skeleton, state.joints, CHARACTER_APPEARANCES[state.appearance]);
+    if (state.mode === 'compare') comparison.draw(clip[state.frame], VIEWS[state.view], state.density, CHARACTER_APPEARANCES[state.appearance]);
+    else preview.draw(clip[state.frame], state.view, state.zoom, state.skeleton, state.joints, CHARACTER_APPEARANCES[state.appearance]);
     frameInput.max = String(lastFrame());
     frameInput.value = String(state.frame);
     frameDisplay.textContent = `${String(state.frame).padStart(3, '0')} / ${lastFrame()} · ${FRAME_RATE} fps`;
     previous.disabled = state.frame === 0;
     next.disabled = state.frame === lastFrame();
-    viewLabel.textContent = `${state.view} · ${state.zoom}x`;
+    viewLabel.textContent = state.mode === 'compare' ? `${state.view} · court camera` : `${state.view} · ${state.zoom}x`;
   }
 
   function tick(now: number) {
@@ -131,7 +137,11 @@ async function start() {
     if (name === 'animation') {
       state.animation = value as Animation;
       state.frame = clock = 0;
-    } else if (name === 'appearance') state.appearance = value as AppearancePreset;
+    } else if (name === 'mode') {
+      setMode(value as 'single' | 'compare');
+      return;
+    } else if (name === 'density') state.density = value as Density;
+    else if (name === 'appearance') state.appearance = value as AppearancePreset;
     else if (name === 'view') state.view = value as View;
     else if (name === 'zoom') state.zoom = Number.parseInt(value, 10) as Zoom;
     else if (input.id === 'skeleton') state.skeleton = input.checked;
@@ -176,6 +186,26 @@ async function start() {
     }, 'image/png');
   });
 
+  /** Comparison opens on the V2 reference case: the blue athlete's ready stance seen from the court camera. */
+  function setMode(mode: 'single' | 'compare') {
+    state.mode = mode;
+    root.classList.toggle('comparing', mode === 'compare');
+    comparison.element.hidden = mode !== 'compare';
+    preview.canvas.hidden = mode === 'compare';
+    if (mode === 'compare') {
+      setPlaying(false);
+      for (const [name, value] of [['animation', 'ready'], ['view', 'back'], ['appearance', 'blue']] as const) {
+        const input = root.querySelector<HTMLInputElement>(`input[name="${name}"][value="${value}"]`)!;
+        input.checked = true;
+      }
+      state.animation = 'ready';
+      state.view = 'back';
+      state.appearance = 'blue';
+      state.frame = clock = 60;
+    }
+    resize();
+  }
+
   function resize() {
     preview.resize();
     draw();
@@ -187,7 +217,11 @@ async function start() {
   capture.disabled = false;
   Object.assign(window, {
     characterLab: {
-      seek, getState,
+      seek, getState, setMode,
+      compareCanvases: () => comparison.canvases,
+      v2Ms: () => comparison.lastV2Ms(),
+      benchmarkV2: () => comparison.benchmark(clipCache.get(state.animation)?.[state.frame] ?? buildClip(state.animation)[state.frame],
+        VIEWS[state.view], CHARACTER_APPEARANCES[state.appearance]),
       /** Unprojected 3D poses and player states of one clip, for motion metrics. */
       clip: (animation: Animation) => buildClip(animation).map(({ player, pose }) => ({
         pose, pos: player.pos, z: player.z, mode: player.mode, time: player.time,

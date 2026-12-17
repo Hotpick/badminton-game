@@ -1,4 +1,5 @@
 /** Налаштування гравців, що зберігаються між сесіями (localStorage). */
+import type { AthleteRenderer } from '../render/athleteRendering';
 import { IS_TOUCH } from './device';
 
 export interface PlayerSettings {
@@ -21,6 +22,8 @@ export interface Settings {
   touchControls: boolean;
   /** Вібрація при ударі (Android; iPhone не підтримує). */
   vibration: boolean;
+  /** Рендер гравців: класичний 2D-художник або експериментальний V2 (WebGL2, об'ємні фігури). */
+  renderer: AthleteRenderer;
 }
 
 const KEY = 'badminton.settings.v1';
@@ -34,6 +37,7 @@ export const defaultSettings = (): Settings => ({
   p2Relative: false,
   touchControls: true,
   vibration: true,
+  renderer: 'classic',
 });
 
 export function loadSettings(): Settings {
@@ -50,6 +54,7 @@ export function loadSettings(): Settings {
       p2Relative: s.p2Relative ?? d.p2Relative,
       touchControls: s.touchControls ?? d.touchControls,
       vibration: s.vibration ?? d.vibration,
+      renderer: s.renderer === 'v2' ? 'v2' : d.renderer,
     };
   } catch {
     return defaultSettings();

@@ -1,5 +1,6 @@
 import { AI_LEVELS, AiLevelId } from '../ai/aiPlayer';
 import { SCORING, ScoringSystem } from '../sim/rules';
+import { athleteRendering } from '../render/athleteRendering';
 import { IS_TOUCH, connectedPads, touchControlsOn } from './device';
 import { PlayerSettings, Settings, loadSettings, saveSettings } from './settings';
 
@@ -136,7 +137,7 @@ export class Menu {
       },
       {
         label: 'Налаштування',
-        hint: 'Асисти для кожного гравця, керування P2',
+        hint: 'Асисти для кожного гравця, керування P2, рендер гравців',
         act: () => {
           this.view = 'settings';
           this.index = 0;
@@ -173,8 +174,19 @@ export class Menu {
           },
         ]
       : [];
+    const v2 = this.settings.renderer === 'v2';
     return [
       ...touch,
+      {
+        label: `Рендер гравців: ${v2 ? 'V2 (експеримент)' : 'класичний'}`,
+        hint: !athleteRendering.v2Available
+          ? 'V2 недоступний: браузер не підтримує WebGL2 — малюється класичний'
+          : v2 ? 'Об\'ємні 3D-фігури з cel-тінями; важчий для відеокарти' : 'Натисни, щоб увімкнути експериментальний V2',
+        act: () => this.toggle(() => {
+          this.settings.renderer = v2 ? 'classic' : 'v2';
+          athleteRendering.renderer = this.settings.renderer;
+        }),
+      },
       ...rows(0),
       ...rows(1),
       {

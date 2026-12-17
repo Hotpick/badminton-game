@@ -9,18 +9,25 @@ import { contactFramePosition } from './contactFrame';
 import type { Interception } from './interception';
 import { paintAthlete } from './paintAthlete';
 import { paintAthleteShadow } from './athleteLighting';
+import { athleteRendering } from './athleteRendering';
+import { AthleteSpriteV2 } from './v2/athleteSpriteV2';
 import { COLORS, groundCircle, pxPerMeter, toScreen } from './view';
 
 export class PlayerView {
   readonly container = new Container();
   /** Тінь і зона досяжності лежать на підлозі — додаються в нижній шар режимом. */
   readonly ground = new Graphics();
+  /** Racket trail and, for the classic renderer, the athlete. */
   private readonly body = new Graphics();
+  /** Renderer V2 athlete (Settings → «Рендер гравців»). */
+  private readonly v2 = new AthleteSpriteV2();
+  /** Contact sparks, above the athlete with either renderer. */
+  private readonly fx = new Graphics();
   showReach = true;
   showPower = true;
 
   constructor(private readonly appearance: CharacterAppearance) {
-    this.container.addChild(this.body);
+    this.container.addChild(this.body, this.v2.sprite, this.fx);
   }
 
   private readonly skeleton = new AthletePose();
@@ -110,7 +117,10 @@ export class PlayerView {
       const a = this.trail[i - 1], c = this.trail[i];
       b.moveTo(a.x, a.y).lineTo(c.x, c.y).stroke({ width: 1.3, color: 0xcaffff, alpha: 0.38 * (1 - (now - a.at) / 0.075) });
     }
-    paintAthlete(b, pose, this.appearance, p, pxPerMeter(y, 1));
+    const v2 = athleteRendering.renderer === 'v2' && this.v2.draw(pose, this.appearance);
+    this.v2.sprite.visible = v2;
+    if (!v2) paintAthlete(b, pose, this.appearance, p, pxPerMeter(y, 1));
+    const fx = this.fx.clear();
     if (hit && hit.age < 0.085) {
       const q = toScreen(hit.point.x, hit.point.y, hit.point.z);
       const t = hit.age / 0.085;
@@ -118,7 +128,7 @@ export class PlayerView {
         const angle = i * Math.PI / 3 + 0.3;
         const dx = Math.cos(angle), dy = Math.sin(angle);
         const r = 1 + 5 * t;
-        b.moveTo(q.x + r * dx, q.y + r * dy).lineTo(q.x + (r + 2) * dx, q.y + (r + 2) * dy)
+        fx.moveTo(q.x + r * dx, q.y + r * dy).lineTo(q.x + (r + 2) * dx, q.y + (r + 2) * dy)
           .stroke({ width: 0.9, color: 0xfff6bd, alpha: 1 - t });
       }
     }

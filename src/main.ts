@@ -1,5 +1,6 @@
 import './style.css';
 import { Application, Container, TextureSource } from 'pixi.js';
+import { athleteRendering } from './render/athleteRendering';
 import { CameraRig } from './render/cameraRig';
 import { HitDrill } from './modes/hitDrill';
 import { Mode } from './modes/mode';
@@ -70,6 +71,7 @@ function fit(): void {
   const scale = mobile ? Math.max(0.5, raw) : Math.max(1, Math.floor(raw));
   const res = mobile ? Math.min(4, Math.max(2, Math.ceil(scale * devicePixelRatio))) : 2;
   if (changed || app.renderer.resolution !== res) app.renderer.resize(VIEW_W, VIEW_H, res);
+  athleteRendering.resolution = res;
   app.canvas.style.width = `${Math.round(VIEW_W * scale)}px`;
   app.canvas.style.height = `${Math.round(VIEW_H * scale)}px`;
 }
@@ -118,6 +120,7 @@ function fromMenu(c: MenuChoice): void {
 }
 
 const menu = new Menu(fromMenu, () => setPaused(false));
+athleteRendering.renderer = menu.settings.renderer;
 
 function setPaused(on: boolean, reason = 'Гру зупинено'): void {
   loop.paused = on;

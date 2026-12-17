@@ -245,6 +245,10 @@ split-step, біжить, останній крок (стрибок для jump 
 повернення на базу), lunge, forward-lunge, side-lunge, clear, smash, jump-smash, backhand, serve,
 net-shot (випад до сітки з ударом). `window.characterLab.clip(name)` повертає 3D-пози кліпу для метрик.
 
+**Renderer: compare** — Original (`paintAthlete` з 7ce32a7) | Current | Experimental V2 | Target у тій самій позі,
+жорсткій камері (кут ігрової камери) і щільності пікселів (`game` = 52 px/м, як у матчі). V2 — експериментальний
+SDF-рендерер у WebGL2, у грі не використовується: `docs/character-renderer-v2.md`.
+
 Таймлайн має нумерацію від 0 і крок 1/60 секунди. Стрілки біля Play та перехід
 по таймлайну ставлять відтворення на паузу. **Save PNG** фіксує поточну позу
 й зберігає область перегляду з вибраними кістками та суглобами.
