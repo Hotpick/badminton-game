@@ -17,6 +17,15 @@ const mix = (a: Point, b: Point, t: number): Point => ({
 });
 const project = ({ x, y, z }: Vec3) => toScreen(x, y, z);
 const depth = ({ y, z }: Vec3) => depthOf(y, z);
+const scaleAt = ({ y, z }: Vec3) => pxPerMeter(y, z);
+
+export interface AthleteCamera {
+  project(point: Vec3): Screen;
+  depth(point: Vec3): number;
+  scaleAt(point: Vec3): number;
+  /** Orbit around the player in radians, relative to the game's +Y camera. */
+  orbit: number;
+}
 
 function tint(a: number, b: number, t: number): number {
   const channel = (shift: number) =>
@@ -78,13 +87,18 @@ function limb(
     lift(mix(a, joint, 0.65), r1 * 0.24), lift(upperMid, r0 * 0.35));
 }
 
-export function paintAthlete(g: Graphics, pose: Pose, pal: PlayerPalette, p: PlayerState, ppm: number): void {
-  const back = p.side === 1;
-  const profile = Math.min(1, Math.abs(pose.chestYaw) / 1.35);
-  const facing = -p.side * Math.sign(pose.chestYaw);
+export function paintAthlete(g: Graphics, pose: Pose, pal: PlayerPalette, p: PlayerState, ppm: number, camera?: AthleteCamera): void {
+  const projectPoint = camera?.project ?? project;
+  const pointDepth = camera?.depth ?? depth;
+  const pointScale = camera?.scaleAt ?? scaleAt;
+  const yaw = pose.chestYaw - (camera?.orbit ?? 0);
+  const back = camera ? -p.side * Math.cos(yaw) < 0.22 : p.side === 1;
+  const profile = camera ? Math.abs(Math.sin(yaw)) : Math.min(1, Math.abs(yaw) / 1.35);
+  const facing = -p.side * Math.sign(camera ? Math.sin(yaw) : yaw);
+  const cameraX = Math.cos(camera?.orbit ?? 0);
   const u = Math.max(0.65, ppm / 26);
   const flutter = Math.min(1, Math.hypot(p.vel.x, p.vel.y) / 4 + Math.abs(p.vz) / 3);
-  const sway = flutter * Math.sin(p.time * 23) - p.vel.x * 0.13;
+  const sway = flutter * Math.sin(p.time * 23) - (p.vel.x * cameraX - p.vel.y * Math.sin(camera?.orbit ?? 0)) * 0.13;
   const skinShade = tint(pal.skin, 0x783c40, 0.49);
   const skinLight = tint(pal.skin, 0xffebbd, 0.56);
   const jerseyLight = tint(pal.shirt, back ? 0xb7f8ff : 0xffcf9a, 0.46);
@@ -95,33 +109,33 @@ export function paintAthlete(g: Graphics, pose: Pose, pal: PlayerPalette, p: Pla
   const hairShade = tint(pal.hair, 0x15141d, 0.55);
   const hairLight = tint(pal.hair, back ? 0xd69562 : 0x756287, 0.42);
 
-  const shL = project(pose.shL);
-  const shR = project(pose.shR);
-  const hipL = project(pose.hipL);
-  const hipR = project(pose.hipR);
+  const shL = projectPoint(pose.shL);
+  const shR = projectPoint(pose.shR);
+  const hipL = projectPoint(pose.hipL);
+  const hipR = projectPoint(pose.hipR);
   const shoulder = mix(shL, shR, 0.5);
   const hip = mix(hipL, hipR, 0.5);
-  const head = project(pose.head);
-  const handR = project(pose.handR);
-  const racketHead = project(pose.racketHead);
-  const chestDepth = (depth(pose.shL) + depth(pose.shR) + depth(pose.hipL) + depth(pose.hipR)) / 4;
+  const head = projectPoint(pose.head);
+  const handR = projectPoint(pose.handR);
+  const racketHead = projectPoint(pose.racketHead);
+  const chestDepth = (pointDepth(pose.shL) + pointDepth(pose.shR) + pointDepth(pose.hipL) + pointDepth(pose.hipR)) / 4;
 
   function leg(side: Side): void {
     const h = side === 'L' ? hipL : hipR;
     const kneeWorld = pose[`knee${side}`];
     const footWorld = pose[`foot${side}`];
-    const k = project(kneeWorld);
+    const k = projectPoint(kneeWorld);
     const direction = pose[`toeDir${side}`];
     const heel = side === 'L' ? pose.heel : 0;
     const toe = side === 'R' ? pose.leadToeLift : 0;
     // Будуємо кросівок від опорної точки на корті. Носок обертається
     // без дзеркального перевороту, коли стопа проходить через центр.
-    const shoe = (along: number, across: number, height: number) => toScreen(
-      footWorld.x + along * direction.x - across * direction.y,
-      footWorld.y + along * direction.y + across * direction.x,
-      footWorld.z + height + heel * Math.max(0, 0.145 - along) * 0.36
+    const shoe = (along: number, across: number, height: number) => projectPoint({
+      x: footWorld.x + along * direction.x - across * direction.y,
+      y: footWorld.y + along * direction.y + across * direction.x,
+      z: footWorld.z + height + heel * Math.max(0, 0.145 - along) * 0.36
         + toe * Math.max(0, along + 0.055) * 0.40,
-    );
+    });
     const hem = mix(h, k, 0.57);
     const ankle = shoe(-0.02, 0, 0.065);
     limb(g, hem, k, ankle, [1.95, 1.46, 0.87], u, skinShade, pal.skin, skinLight);
@@ -131,7 +145,7 @@ export function paintAthlete(g: Graphics, pose: Pose, pal: PlayerPalette, p: Pla
     tube(g, 0xe7eeed, offset(sock, -0.26 * u, 0), offset(ankle, -0.18 * u, 0), 0.67 * u, 0.62 * u);
     tube(g, jerseyShade, sock, mix(sock, ankle, 0.22), 1.14 * u, 1.11 * u);
 
-    const shoeScale = Math.max(0.65, pxPerMeter(footWorld.y, footWorld.z) / 26);
+    const shoeScale = Math.max(0.65, pointScale(footWorld) / 26);
     const sole = (height: number, width: number, color: number) => {
       const heelPoint = shoe(-0.055, 0, height);
       const toePoint = shoe(0.13, 0, height);
@@ -191,8 +205,8 @@ export function paintAthlete(g: Graphics, pose: Pose, pal: PlayerPalette, p: Pla
 
   function arm(side: Side): void {
     const sh = side === 'L' ? shL : shR;
-    const e = project(pose[`elbow${side}`]);
-    const h = project(pose[`hand${side}`]);
+    const e = projectPoint(pose[`elbow${side}`]);
+    const h = projectPoint(pose[`hand${side}`]);
     const end = mix(sh, e, 0.37);
     limb(g, end, e, h, [1.65, 1.28, 0.91], u, skinShade, pal.skin, skinLight);
     if (side === 'R') {
@@ -279,7 +293,7 @@ export function paintAthlete(g: Graphics, pose: Pose, pal: PlayerPalette, p: Pla
   }
 
   function face(): void {
-    const turn = Math.max(-1, Math.min(1, pose.gazeX + facing * profile * 0.72));
+    const turn = Math.max(-1, Math.min(1, pose.gazeX * cameraX + facing * profile * 0.72));
     const tilt = pose.gazeZ * 0.65;
     const at = (x: number, y: number) => {
       const tuft = Math.max(0, -y - 2.5);
@@ -343,12 +357,12 @@ export function paintAthlete(g: Graphics, pose: Pose, pal: PlayerPalette, p: Pla
     }
   }
 
-  const legs: Side[] = depth(pose.footL) > depth(pose.footR) ? ['L', 'R'] : ['R', 'L'];
+  const legs: Side[] = pointDepth(pose.footL) > pointDepth(pose.footR) ? ['L', 'R'] : ['R', 'L'];
   legs.forEach(leg);
 
-  const armDepth = (side: Side) => depth(pose[`elbow${side}`]) * 0.42 + depth(pose[`hand${side}`]) * 0.58;
+  const armDepth = (side: Side) => pointDepth(pose[`elbow${side}`]) * 0.42 + pointDepth(pose[`hand${side}`]) * 0.58;
   const arms: Side[] = armDepth('L') > armDepth('R') ? ['L', 'R'] : ['R', 'L'];
-  const racketBehind = (depth(pose.racketHead) + depth(pose.handR)) / 2 > chestDepth;
+  const racketBehind = (pointDepth(pose.racketHead) + pointDepth(pose.handR)) / 2 > chestDepth;
   if (racketBehind) racket();
   arms.filter((side) => armDepth(side) > chestDepth).forEach(arm);
   torso();

@@ -1,3 +1,4 @@
+import './style.css';
 import { Application, Container, TextureSource } from 'pixi.js';
 import { CameraRig } from './render/cameraRig';
 import { HitDrill } from './modes/hitDrill';

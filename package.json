@@ -8,12 +8,16 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "capture:poses": "node scripts/capture-character-poses.mjs",
+    "compare:poses": "node scripts/compare-character-poses.mjs"
   },
   "dependencies": {
     "pixi.js": "^8.23.0"
   },
   "devDependencies": {
+    "playwright": "1.66.0",
+    "pngjs": "7.0.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.4",
     "vitest": "^5.1.2"

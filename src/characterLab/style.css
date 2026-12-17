@@ -1,0 +1,95 @@
+:root {
+  color-scheme: dark;
+  color: #e8eee8;
+  background: #10191c;
+  font: 15px/1.45 system-ui, sans-serif;
+  --line: #33464b;
+  --muted: #a7bbb6;
+  --accent: #c9ef9a;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+.character-lab { max-width: 1440px; margin: auto; padding: 38px clamp(16px, 4vw, 64px) 40px; }
+.lab-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.lab-back { color: var(--muted); text-decoration: none; font-size: 13px; }
+.lab-back:hover { color: var(--accent); }
+h1 { margin: 5px 0 0; font-size: clamp(30px, 4.5vw, 54px); line-height: 1; letter-spacing: -0.055em; font-weight: 680; }
+button, input { font: inherit; }
+button, .choice span {
+  color: inherit;
+  background: #1d2b2f;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+button { padding: 9px 13px; }
+button:hover:not(:disabled), .choice:hover span { border-color: var(--muted); }
+button:disabled { opacity: 0.42; cursor: default; }
+:focus-visible, .choice input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 3px; }
+#capture { display: flex; align-items: center; gap: 8px; white-space: nowrap; background: var(--accent); color: #17241b; border-color: var(--accent); font-weight: 650; }
+#capture svg { width: 18px; height: 18px; }
+.lab-workspace { display: grid; grid-template-columns: minmax(0, 1fr) 286px; gap: 18px; align-items: start; }
+.lab-studio, .lab-controls { border: 1px solid var(--line); border-radius: 10px; background: #162124; }
+.lab-studio { overflow: hidden; }
+#lab-preview { height: clamp(420px, 63vh, 690px); position: relative; background: #18272b; }
+#lab-preview canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+.lab-view-label {
+  position: absolute;
+  left: 18px;
+  top: 16px;
+  color: #c4d6ce;
+  font: 12px/1.3 ui-monospace, monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+}
+#lab-status { position: absolute; bottom: 12px; left: 16px; margin: 0; color: #ffcd86; }
+.lab-timeline {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 14px 16px;
+  border-top: 1px solid var(--line);
+}
+.lab-transport { display: flex; gap: 6px; }
+.lab-transport button { min-width: 42px; }
+#playback { min-width: 72px; border-color: #74945d; color: var(--accent); }
+.lab-scrubber, .lab-speed { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+.lab-scrubber { flex: 1; min-width: 0; }
+input[type=range] { grid-column: 1 / -1; width: 100%; margin: 0; cursor: pointer; }
+input { accent-color: var(--accent); }
+output { color: var(--accent); font: 12px/1.8 ui-monospace, monospace; }
+.lab-controls { padding: 18px; display: grid; gap: 21px; }
+fieldset { margin: 0; border: 0; padding: 0; min-width: 0; }
+legend, .lab-speed label, .lab-scrubber label { padding: 0; color: var(--muted); font-size: 13px; font-weight: 650; }
+legend { margin-bottom: 8px; }
+.lab-animations, .lab-views, .lab-zooms { display: grid; gap: 6px; }
+.lab-animations, .lab-views { grid-template-columns: repeat(2, 1fr); }
+.lab-zooms { grid-template-columns: repeat(3, 1fr); }
+.choice { display: block; position: relative; }
+.choice input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.choice span { display: block; padding: 6px 9px; text-align: center; text-transform: capitalize; }
+.choice input:checked + span { color: var(--accent); background: #283a2c; border-color: #759562; font-weight: 650; }
+.lab-overlays { border-top: 1px solid var(--line); }
+.lab-overlays label { display: flex; align-items: center; gap: 8px; padding: 5px 0; cursor: pointer; }
+.lab-overlays input { margin: 0 3px 0 0; width: 16px; height: 16px; }
+.lab-bone-mark { width: 11px; height: 2px; background: #9ff5dc; }
+.lab-joint-mark { width: 8px; height: 8px; margin-inline: 1.5px; background: #ffcd86; border-radius: 50%; }
+
+@media (max-width: 780px) {
+  .character-lab { padding-top: 24px; }
+  .lab-workspace { grid-template-columns: minmax(0, 1fr); }
+  #lab-preview { height: clamp(380px, 55vh, 490px); }
+  .lab-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+}
+@media (max-width: 455px) {
+  .lab-timeline { flex-wrap: wrap; gap: 10px; }
+  .lab-scrubber { flex-basis: 100%; }
+}
