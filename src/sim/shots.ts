@@ -253,6 +253,13 @@ export interface ShotPlan {
   by: SolveBy;
 }
 
+/** Куди (x) полетить удар без примусового напрямку: приціл убік — до лінії, без прицілу — уздовж лінії. */
+export function aimedX(aimX: number, contactX: number): number {
+  const w = COURT.singlesHalfWidth - 0.35;
+  if (Math.abs(aimX) >= 0.3) return Math.sign(aimX) * w * Math.min(1, Math.abs(aimX) + 0.2);
+  return Math.max(-w, Math.min(w, contactX * 0.8));
+}
+
 /** Високі відповіді, що під тиском коротшають (див. DEFENCE). */
 const HIGH_REPLIES = new Set<ShotType>(['lift', 'lift-att', 'clear', 'clear-att']);
 
@@ -282,10 +289,8 @@ export function planShot(type: ShotType, ctx: ContactContext, rand: () => number
   } else if (spec.forceDir) {
     const from = Math.abs(ctx.contact.x) > 0.3 ? Math.sign(ctx.contact.x) : ctx.side;
     x = (spec.forceDir === 'cross' ? -from : from) * w * 0.8;
-  } else if (Math.abs(ctx.aim.x) >= 0.3) {
-    x = Math.sign(ctx.aim.x) * w * Math.min(1, Math.abs(ctx.aim.x) + 0.2);
   } else {
-    x = Math.max(-w, Math.min(w, ctx.contact.x * 0.8));
+    x = aimedX(ctx.aim.x, ctx.contact.x);
   }
   const aimTarget = { x, y: opp * depth };
 

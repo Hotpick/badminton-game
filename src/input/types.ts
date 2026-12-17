@@ -27,6 +27,11 @@ export interface PlayerInput {
   slice: boolean;
   /** Модифікатор «обман / затримка» утримується. */
   deception: boolean;
+  /**
+   * Куди «показує» замах до удару (читання смешу, World.tell). Людині — не потрібно: береться `move`.
+   * AI задає тут свій приціл (або, з обманом, — підробний), бо `move` у нього — рух.
+   */
+  aimIntent?: { x: number; y: number };
 }
 
 export const noShots = (): Record<ShotFamily, boolean> => ({ high: false, soft: false, power: false, flat: false });

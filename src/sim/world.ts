@@ -10,6 +10,8 @@ import {
   contactQuality,
   incomingPressure,
   pressureFactor,
+  aimedX,
+  DEFENCE,
   counterTilt,
   defending,
   tiltLaunch,
@@ -88,6 +90,31 @@ const SPLIT_AIR = 0.2;
 /** Наскільки назад ідеальний таймінг шукає точку вже пройденого польоту, с (далі за ±0.15 оцінка вже найгірша). */
 const IDEAL_LOOKBACK = 0.25;
 
+/**
+ * Читання смешу. За `lead` до контакту замах смешу (Сильний над головою) «видає» напрямок: World.tell.
+ * Після цього приціл зафіксовано — без обману волан полетить саме туди; з обманом (затримка контакту)
+ * приціл вільний, тож підказка могла бути підробною.
+ * Блокова стійка: якщо М'який затиснуто ще до удару суперника, пороги таймінгу блоку на атаку
+ * ширші в `stanceWiden` разів (зате під час заряду гравець майже стоїть).
+ */
+export const TELL = {
+  lead: 0.18,
+  stanceWiden: 1.7,
+} as const;
+
+/** Підказка напрямку смешу (для рендера й AI). */
+export interface SmashTell {
+  /** Хто б'є. */
+  side: Side;
+  /** Зафіксований приціл (координати стіка). */
+  aim: { x: number; y: number };
+  /** Куди по x показує замах (на половині захисника). */
+  x: number;
+  /** Коли з'явилась і коли очікується контакт (абсолютний час). */
+  at: number;
+  hitAt: number;
+}
+
 export class World {
   readonly players: [PlayerState, PlayerState] = [createPlayer(1), createPlayer(-1)];
   readonly shuttle: ShuttleState = createShuttle();
@@ -112,7 +139,11 @@ export class World {
   /** Чи асист уже зробив split-step у цьому польоті. */
   private splitDone: [boolean, boolean] = [false, false];
 
+  /** Підказки напрямку смешу кожного гравця (див. TELL); скидаються з кожним новим польотом. */
+  tell: [SmashTell | null, SmashTell | null] = [null, null];
+
   private cachePath(from: Vec3, vel: Vec3): void {
+    this.tell = [null, null];
     this.path = predictFlight(from, vel).samples;
     this.pathT0 = this.time;
     this.splitDone = [false, false];
@@ -198,6 +229,7 @@ export class World {
 
   /** Дати волан гравцю для подачі. */
   giveServe(side: Side): void {
+    this.tell = [null, null];
     this.server = side;
     this.shuttle.phase = 'idle';
     this.lastHitter = null;
@@ -231,6 +263,7 @@ export class World {
       }
       if (this.shuttle.phase === 'flight') this.trail[i].push(bodySnapshot(p));
       this.stepPlayerSwing(i as 0 | 1, input);
+      this.updateTell(i as 0 | 1, input);
     }
 
     if (this.server !== null) {
@@ -419,10 +452,13 @@ export class World {
     // ранній мах ловить волан пізніше у вікні, але ракетка вже на виході — це Early.
     const windowOpen = (sw.swingAt ?? this.time - sw.t) + delay;
     const timingError = serving ? 0 : ideal === null ? null : windowOpen - ideal;
-    const tg = timingError === null ? { grade: 'none' as const, factor: 0.7 } : gradeTiming(timingError);
-    const posErr = serving ? 0 : positionError(p.side, p.pos, p.z, contact);
     const v = this.shuttle.vel;
     const pressure = serving ? 0 : incomingPressure(Math.hypot(v.x, v.y, v.z));
+    // Блокова стійка: М'який затиснуто ще до удару суперника — на атаку вікно таймінгу ширше.
+    const stance = sw.family === 'soft' && sw.startedAt <= this.pathT0 && pressure >= DEFENCE.from;
+    const graded = timingError === null ? null : stance ? timingError / TELL.stanceWiden : timingError;
+    const tg = graded === null ? { grade: 'none' as const, factor: 0.7 } : gradeTiming(graded);
+    const posErr = serving ? 0 : positionError(p.side, p.pos, p.z, contact);
     const quality = contactQuality(tg.factor, posErr, p.balance, pressureFactor(pressure, sw.family, tg.grade));
 
     const ctx: ContactContext = {
@@ -431,7 +467,8 @@ export class World {
       power: sw.power,
       slice: input.slice,
       deception: sw.deception,
-      aim: input.move,
+      // Після підказки смешу приціл зафіксовано; з обманом — вільний (підказка могла бути підробною).
+      aim: this.tell[i] && !sw.deception ? this.tell[i].aim : input.move,
       contact,
       body: p.pos,
       airborne: p.mode === 'jump',
@@ -466,6 +503,20 @@ export class World {
       contact,
       predictedLanding: pred.landing,
     });
+  }
+
+  /** Зафіксувати підказку смешу, коли до контакту лишилось TELL.lead. */
+  private updateTell(i: 0 | 1, input: PlayerInput): void {
+    const p = this.players[i];
+    const sw = p.swing;
+    if (this.tell[i] || !sw || sw.family !== 'power' || sw.contacted || sw.phase === 'recover') return;
+    if (this.server !== null || this.shuttle.phase !== 'flight' || this.lastHitter === p.side) return;
+    if (sw.stroke !== 'overhead') return;
+    const ideal = this.idealSwingTime(p);
+    if (ideal === null || ideal - this.time > TELL.lead) return;
+    const point = this.idealContactPoint(p) ?? this.shuttle.pos;
+    const aim = { ...(input.aimIntent ?? input.move) };
+    this.tell[i] = { side: p.side, aim, x: aimedX(aim.x, point.x), at: this.time, hitAt: ideal };
   }
 
   private emitLanding(): void {

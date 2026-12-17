@@ -57,6 +57,8 @@ interface ShotChoice {
   slice: boolean;
   deception: boolean;
   jump: boolean;
+  /** Куди «показує» замах смешу (World.tell): з обманом — підробний бік, інакше — справжній приціл. */
+  showX: number;
 }
 
 interface Plan {
@@ -165,7 +167,11 @@ export class AiPlayer implements Controller {
     if (!incoming) {
       this.releaseIfHolding();
       if (s.phase === 'flight' && w.lastHitter === this.side) this.splitStep(input);
-      this.moveTo(input, this.base, 0.85);
+      // Читання смешу: замах суперника показує бік — тактичний AI зсувається туди ще до удару
+      // (і помиляється, якщо показ був обманом).
+      const tell = w.tell[this.side === 1 ? 1 : 0];
+      const lean = tell ? Math.max(-0.7, Math.min(0.7, tell.x * 0.35 * this.level.tactics)) : 0;
+      this.moveTo(input, { x: this.base.x + lean, y: this.base.y }, tell ? 1 : 0.85);
       return input;
     }
 
@@ -231,13 +237,15 @@ export class AiPlayer implements Controller {
       }
     }
     if (this.holding) input.shot[this.holding] = true;
+    // Обман World читає в момент відпуску, тож тримаємо його весь замах (не лише у вікні контакту).
+    input.deception = c.deception;
+    input.aimIntent = { x: c.showX, y: this.aimVector(c).y };
 
     // Приціл і модифікатори — лише у вікні контакту (World читає їх у момент удару),
     // інакше «стік прицілу» потягнув би гравця вбік від волана.
     if (me.swing && me.swing.phase === 'swing') {
       input.move = this.aimVector(c);
       input.slice = c.slice;
-      input.deception = c.deception;
     }
     return input;
   }
@@ -258,7 +266,7 @@ export class AiPlayer implements Controller {
       this.holding = fam;
       input.shotPressed = fam;
       this.plan = null;
-      this.serveChoice = { family: fam, power: fam === 'soft' ? 0.15 + this.rand() * 0.3 : 0.8, aimX: (this.rand() * 2 - 1) * 0.6, depth: 0, slice: false, deception: false, jump: false };
+      this.serveChoice = { family: fam, power: fam === 'soft' ? 0.15 + this.rand() * 0.3 : 0.8, aimX: (this.rand() * 2 - 1) * 0.6, depth: 0, slice: false, deception: false, jump: false, showX: 0 };
     }
     if (this.holding && me.swing?.phase === 'charge') {
       const c = this.serveChoice!;
@@ -498,13 +506,18 @@ export class AiPlayer implements Controller {
       depth = 0.3;
     }
     const overheadDrop = family === 'soft' && stroke === 'overhead';
+    const smash = family === 'power' && stroke === 'overhead';
+    // Обман: дроп із затримкою або смеш, чий замах показує інший бік (читання смешу, World.tell).
+    const deception = (family === 'soft' || smash) && r() < L.deception;
+    const fakeX = Math.abs(aimX) >= 0.3 ? -aimX : r() < 0.5 ? -0.8 : 0.8;
     return {
       family,
       power,
       aimX,
       depth,
       slice: overheadDrop && r() < L.slice,
-      deception: family === 'soft' && r() < L.deception,
+      deception,
+      showX: smash && deception ? fakeX : aimX,
       jump: family === 'power' && stroke === 'overhead' && contact.z >= 2.3 && zone !== 'rear' && r() < L.jumpSmash,
     };
   }

@@ -166,6 +166,18 @@ a smash or a net kill). Each reply has its own price:
 
 The attacker carries a risk too: a smash from a poor contact aims closer to the net, by `1.5·(1 − q)` m.
 
+**Reading a smash** (`TELL` and `World.tell` in `world.ts`). An overhead Power swing shows its
+direction `TELL.lead` = 0.18 s before the ideal contact. The court shows it as an orange strip on the
+defender's half, `±0.35` m around the x the smash will go to. The defender then has about 0.5 s
+instead of 0.3.
+- From that moment the aim is **locked**: moving the stick no longer changes where the smash goes.
+  A human commits the stick direction 0.18 s before contact.
+- **Deception (O)** leaves the aim free, so the strip may be a fake. The price is the usual
+  deception delay: the release has to come 0.08 s earlier.
+- **Block stance:** if Soft (K) is held from before the opponent's hit, a block against an attack
+  (pressure ≥ 0.5) is graded with timing windows `TELL.stanceWiden` = 1.7× wider. The cost is that
+  charging slows movement down to 40%.
+
 **Quality below 0.3 → "Frame!"**: an uncontrolled shot (large scatter, random depth).
 
 ---
@@ -245,6 +257,12 @@ The AI is just another controller. It "presses" the same buttons as a person and
    on, below head height and outside the front zone, it adds counter-drives (`1.2·pressure·aggression`).
    An accurate AI lands more of them on Perfect. With probability
    `1 − tactics` all options weigh the same. It aims away from the opponent.
+   **Smash tell:** the AI shows its real aim (`aimIntent`); with deception (its `deception` chance)
+   the smash shows the other side. As a defender, once the opponent's tell appears it shifts its
+   base by `0.35·tell.x·tactics` (up to 0.7 m) toward it, so a fake pulls it the wrong way.
+   Before the tell existed, the AI's aim often never reached the World (the contact came while its
+   swing was still in `charge`), so its smashes went straight. Its deception was never applied
+   either: the World reads it at the release, and the AI set it only later.
 4. **Timing:** it starts charging only when it is in place (within 0.45 of the stand point) or in the
    last 0.14 s. It releases at the ideal moment plus Gaussian noise `timingSigma`.
    It lunges (by script) when it can't run to a ball lower than 1.7 m.
@@ -321,6 +339,13 @@ These describe the current numbers, not the design intent.
       stronger attackers);
     - a counter-drive loses 1–7 times and wins 0–3 times per 14–56;
     - a lift loses 2–5 times and never wins.
+  - *Smash reading* (200 AI rallies per pairing; "won" and "lost" count rallies that end within the
+    next two shots after the smash):
+    - With the tell, smashes reach the lines, and 25–40% of smashes are winners (7–28% before).
+      Level balance holds: Medium–Easy 89/120, Hard–Easy 112, Hard–Medium 93, Hard–Hard 61.
+    - An honest smash wins 29–38% and loses 4–5%. A fake one wins 43–64%.
+    - With the AI defender not reading the tell, an honest smash wins 42–49% and a fake one 36–38%.
+      So reading the tell helps against honest smashes and backfires against fakes.
   - A wide smash (1.5–2.3 m away) is reached only by auto-lunge. The release has to come
     0.15–0.2 s after the smash is hit, which is faster than human reaction, and quality is only
     0.3–0.6.

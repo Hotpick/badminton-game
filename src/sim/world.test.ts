@@ -6,7 +6,7 @@ import { serviceBox } from './rules';
 import { AI_LEVELS, AiPlayer, bestContact } from '../ai/aiPlayer';
 import { solveAngleForSpeed, solveForApex } from './trajectory';
 import { v3 } from './vec3';
-import { AUTO_LUNGE, World } from './world';
+import { AUTO_LUNGE, TELL, World } from './world';
 
 describe('world', () => {
   /** Кліар на гравця, що стоїть; відпуск «Високого» на `offset` с від найзручнішого моменту. */
@@ -42,6 +42,95 @@ describe('world', () => {
     const early = releaseClear(-0.12)!;
     expect(early.timing).toBe('early');
     expect(early.quality).toBeLessThan(releaseClear(0)!.quality);
+  });
+
+  /**
+   * Смеш з тилу: «Сильний» затиснуто заздалегідь, відпуск у найзручніший момент (з обманом — на затримку раніше).
+   * Стік до підказки — `shown`, після — `real`.
+   */
+  function smashWithTell(shown: number, real: number, deception = false) {
+    const w = new World();
+    w.players[0].pos = { x: 0.3, y: 4.6 };
+    const from = v3(0, -4, 2.3);
+    w.launch(from, solveForApex(from, { x: 0.3, y: 4.6 }, 6.5)!.vel, -1);
+    const ideal = bestContact(w, w.players[0])!.t;
+    const release = ideal - (deception ? 0.08 : 0);
+    let pressed = false;
+    let tellX: number | null = null;
+    let tellAt = NaN;
+    for (let t = 0; t < 4; t += SIM_DT) {
+      const now = w.time + SIM_DT;
+      const input = emptyInput();
+      if (now >= ideal - 0.5 && now < release) {
+        input.shot.power = true;
+        if (!pressed) input.shotPressed = 'power';
+        pressed = true;
+      }
+      input.deception = deception;
+      // Стік і рухає гравця, тож приціл — лише в останні миті перед ударом.
+      if (now >= ideal - TELL.lead - 0.05) input.move = { x: w.tell[0] ? real : shown, y: -0.3 };
+      w.step([input, null]);
+      if (tellX === null && w.tell[0]) ({ x: tellX, at: tellAt } = w.tell[0]);
+      const events = w.drainEvents();
+      const c = events.find((e) => e.type === 'contact');
+      if (c?.type === 'contact') {
+        const tellLead = w.time - tellAt;
+        for (let k = 0; k < 240; k++) {
+          w.step([emptyInput(), null]);
+          const land = w.drainEvents().find((e) => e.type === 'land');
+          if (land?.type === 'land') return { shot: c.shot, timing: c.timing, tellX, tellLead, land: land.pos };
+        }
+      }
+    }
+    return null;
+  }
+
+  it('a smash shows its side before the hit, and keeps it unless deceived', () => {
+    const honest = smashWithTell(1, -1)!;
+    expect(honest.shot).toMatch(/^smash/);
+    expect(honest.tellX!).toBeGreaterThan(1);
+    expect(honest.tellLead).toBeGreaterThan(TELL.lead - 0.03);
+    // Після підказки стік у інший бік уже нічого не змінює: волан летить туди, куди показав замах.
+    expect(honest.land.x).toBeGreaterThan(1);
+    // З обманом показ підробний: волан іде в інший бік.
+    const fake = smashWithTell(1, -1, true)!;
+    expect(fake.tellX!).toBeGreaterThan(1);
+    expect(fake.land.x).toBeLessThan(-1);
+  });
+
+  it('a block held before the attack has a wider timing window', () => {
+    /** Смеш у гравця; М'який затиснуто з `holdFrom` с до моменту відпуску, відпуск із похибкою `offset`. */
+    const block = (offset: number, early: boolean) => {
+      const w = new World();
+      w.players[0].pos = { x: 0.4, y: 3.4 };
+      const from = v3(0, -3, 2.8);
+      const start = w.time;
+      let launched = false;
+      let ideal = Infinity;
+      let pressed = false;
+      for (let t = 0; t < 3; t += SIM_DT) {
+        const now = w.time + SIM_DT;
+        if (!launched && now - start >= 0.3) {
+          w.launch(from, solveAngleForSpeed(from, { x: 0.3, y: 3.8 }, 70)!.vel, -1);
+          launched = true;
+          ideal = bestContact(w, w.players[0])!.t;
+        }
+        const input = emptyInput();
+        const holdFrom = early ? start : ideal - 0.25;
+        if (now >= holdFrom && now < ideal + offset) {
+          input.shot.soft = true;
+          if (!pressed) input.shotPressed = 'soft';
+          pressed = true;
+        }
+        w.step([input, null]);
+        const c = w.drainEvents().find((e) => e.type === 'contact');
+        if (c?.type === 'contact') return c.timing;
+      }
+      return null;
+    };
+    expect(block(0, true)).toBe('perfect');
+    expect(block(-0.05, false)).not.toBe('perfect');
+    expect(block(-0.05, true)).toBe('perfect');
   });
 
   it('a smash at a standing player flies through the body and lands in', () => {
@@ -148,7 +237,7 @@ describe('world', () => {
   it('auto split-step lands around the opponent hit', () => {
     let total = 0;
     let goodTotal = 0;
-    for (const seed of [0.1, 0.3, 0.5, 0.7]) {
+    for (const seed of [0.1, 0.2, 0.3, 0.5, 0.7, 0.9]) {
       const w = new World();
       w.rand = () => 0.5;
       const bot = new AiPlayer(w, -1, AI_LEVELS.hard, () => seed);

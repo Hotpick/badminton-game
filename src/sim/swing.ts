@@ -29,6 +29,8 @@ export interface Swing {
   swingAt: number | null;
   /** Чи був контакт у цьому замаху. */
   contacted: boolean;
+  /** Абсолютний час натиску (початку charge). */
+  startedAt: number;
 }
 
 export const SWING = {
@@ -56,7 +58,7 @@ export function swingMoveFactor(s: Swing | null): number {
   return SWING.chargeMoveFactor + (SWING.chargeRoot - SWING.chargeMoveFactor) * s.power;
 }
 
-export function newSwing(family: ShotFamily): Swing {
+export function newSwing(family: ShotFamily, startedAt = 0): Swing {
   return {
     family,
     phase: 'charge',
@@ -68,6 +70,7 @@ export function newSwing(family: ShotFamily): Swing {
     releasedAt: 0,
     swingAt: null,
     contacted: false,
+    startedAt,
   };
 }
 
@@ -87,7 +90,7 @@ export type SwingEvent = 'start' | 'release' | 'whiff' | null;
 export function stepSwing(swing: Swing | null, input: PlayerInput, now: number, dt: number = SIM_DT): { swing: Swing | null; event: SwingEvent } {
   if (!swing) {
     const fam = input.shotPressed;
-    if (fam) return { swing: newSwing(fam), event: 'start' };
+    if (fam) return { swing: newSwing(fam, now), event: 'start' };
     return { swing: null, event: null };
   }
   swing.t += dt;

@@ -276,6 +276,15 @@ export class MatchMode implements Mode {
       const b = receivingBox(this.match);
       groundQuad(g, b.xMin, b.yMin, b.xMax, b.yMax).fill({ color: 0xffd65a, alpha: 0.08 });
     }
+    // Читання смешу: замах нападника показує бік — смуга на половині захисника.
+    for (const tell of this.world.tell) {
+      if (!tell) continue;
+      const y0 = -tell.side * 1.8;
+      const y1 = -tell.side * 6.2;
+      groundQuad(g, tell.x - 0.35, Math.min(y0, y1), tell.x + 0.35, Math.max(y0, y1))
+        .fill({ color: 0xff7a3d, alpha: 0.24 })
+        .stroke({ color: 0xff7a3d, alpha: 0.6, width: 1, pixelLine: true });
+    }
     if (this.landing) groundCircle(g, this.landing.x, this.landing.y, 0.2, 12).stroke({ color: this.landing.color, width: 1, pixelLine: true });
   }
 
