@@ -195,11 +195,12 @@ export class AiPlayer implements Controller {
     }
 
     if (this.holding && me.swing?.phase === 'charge' && me.swing.swingAt === null) {
-      const best = bestContact(w, me);
+      // Той самий ідеальний момент, за яким World оцінює таймінг (з урахуванням уже пройденого шляху).
       const delay = c.deception ? SWING.deceptionDelay : 0;
-      const ideal = best ? best.t : plan.hitAt;
+      const ideal = w.idealSwingTime(me) ?? plan.hitAt;
       const lateBail = now > plan.hitAt + 0.12;
-      if (now >= ideal - delay - plan.releaseOffset || lateBail) {
+      // Відпуск, поданий зараз, World зареєструє на наступному кроці.
+      if (now + SIM_DT >= ideal - delay - plan.releaseOffset || lateBail) {
         this.holding = null; // відпуск
       }
     }

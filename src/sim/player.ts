@@ -302,7 +302,14 @@ function classify(p: PlayerState): Footwork {
 }
 
 /** Еліпсоїд досяжності ракеткою: центр (плече) і радіуси. Випад зсуває центр уперед і вниз. */
-export function reachVolume(p: PlayerState): { cx: number; cy: number; cz: number; rh: number; rv: number } {
+/** Те, від чого залежить досяжність: позиція, підйом і випад. */
+export type ReachState = Pick<PlayerState, 'pos' | 'z' | 'mode' | 'modeTime' | 'modeDuration' | 'lungeDir'>;
+
+export function bodySnapshot(p: PlayerState): ReachState {
+  return { pos: { ...p.pos }, z: p.z, mode: p.mode, modeTime: p.modeTime, modeDuration: p.modeDuration, lungeDir: p.lungeDir };
+}
+
+export function reachVolume(p: ReachState): { cx: number; cy: number; cz: number; rh: number; rv: number } {
   let cx = p.pos.x;
   let cy = p.pos.y;
   let cz = PLAYER.shoulderZ + p.z;
@@ -317,7 +324,7 @@ export function reachVolume(p: PlayerState): { cx: number; cy: number; cz: numbe
   return { cx, cy, cz, rh, rv: PLAYER.reachV };
 }
 
-export function inReach(p: PlayerState, point: Vec3): boolean {
+export function inReach(p: ReachState, point: Vec3): boolean {
   const r = reachVolume(p);
   const lunging = p.mode === 'lunge' || (p.mode === 'recover' && p.modeDuration === PLAYER.lungeRecover);
   const low = (lunging ? PLAYER.lungeLowZ : PLAYER.lowZ) + p.z;

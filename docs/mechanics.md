@@ -126,7 +126,9 @@ before the ideal moment.
 quality = timing × (1 − 0.45·positionError) × (0.6 + 0.4·balance) × pressure      (clamped to 0..1)
 ```
 
-**Timing** (`gradeTiming`), measured from the ideal moment:
+**Timing** (`gradeTiming`): the error is *release time − ideal moment*. With deception, add the
+0.08 s delay to the release time. The contact time doesn't count. An early swing that catches the
+shuttle later in its window is still Early, because the racket is already on its way out:
 
 | Error | Grade | Factor |
 |---|---|---|
@@ -135,9 +137,16 @@ quality = timing × (1 − 0.45·positionError) × (0.6 + 0.4·balance) × press
 | ≤ 150 ms | Early / Late | 0.65 |
 | more | Early / Late | 0.45 |
 
-**The ideal moment** is the point on the remaining flight path, inside reach *from where the player
-stands at the moment of release*, with the smallest position error. It is worked out **at release**,
-not when the button is pressed.
+**The ideal moment** (`World.idealSwingTime`) is the point of the flight with the smallest position
+error that is inside reach. It is worked out **at release** and looks at both parts of the flight:
+- **the part already flown** (up to 0.25 s back, `IDEAL_LOOKBACK`): checked against where the player
+  actually was at each tick (`trail`), so releasing after the best point has passed counts as **Late**;
+- **the part still to come:** checked against where the player stands now.
+
+If no point is in reach standing, the moment comes from the auto-lunge plan.
+The AI releases using the same function, so it is graded against the same moment.
+In practice: ±30 ms is Perfect, ±60 ms Good, ±120 ms Early/Late.
+A release about 0.2 s early on a clear is a whiff.
 
 **Position error** (`positionError`), from 0 to 1. The best distance from the body is 0.4 for overhead
 and 0.75 for other strokes. Each 0.7 of difference adds 1. Contact more than 0.25 behind the body
@@ -259,13 +268,15 @@ in / net / out; and the scoreboard.
 Measured with headless Vitest runs: 60 rallies per pairing, plus a sweep of release times.
 These describe the current numbers, not the design intent.
 
-- **The timing grade is very forgiving.** Because the ideal moment is worked out at release from the
-  remaining path, a **late** release still scores "Perfect", with a quality loss coming only from
-  position error. On a standard clear, any release from 180 ms early to 180 ms late scores Perfect.
-  About 70–80% of all contacts are Perfect at every AI level, even with 110 ms timing noise.
-- **A weak player is about as strong as Easy AI.** A proxy "novice" (0.4 s reaction, 110 ms timing noise,
-  no tactics, no split-step) won 31/60 rallies against Easy. Medium beat a proxy "casual" player 47/60.
-- **Rally length:** 7–9 shots on median, about 10 on average, at every level.
+- **Timing grade (fixed on 2026-12-17).** Before the fix, the ideal moment was taken only from the path
+  still ahead and graded at contact. That made every late release Perfect: on a clear, anything from
+  180 ms early to 180 ms late was Perfect, and 70–80% of all hits were Perfect at every level.
+  After the fix: a proxy "novice" (0.4 s reaction, 110 ms timing noise, no tactics, no split-step)
+  gets Perfect on 34% of hits and wins 20/60 rallies against Easy (it was 31/60).
+  A proxy "casual" player wins 30/60 against Easy and 10/60 against Medium.
+- **AI levels (120 rallies each, after the fix):** Medium beats Easy 98/120, Hard beats Easy 110/120,
+  Hard beats Medium 93/120. Before the fix these were 79, 97 and 78.
+- **Rally length:** about 12–13 shots on average between AIs (was 9–10 before the timing fix).
 - **How rallies end:** 17–30% are body hits (common endings: drive→body, lift→body). Only 2–15% are
   out or net. The rest are winners that land in.
 - **Smashes are rare:** per about 600 shots — Easy 1, Medium 8, Hard 18.

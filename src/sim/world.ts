@@ -1,6 +1,6 @@
 import { PlayerInput, emptyInput } from '../input/types';
 import { SIM_DT, inSinglesCourt } from './constants';
-import { Assist, PLAYER, PlayerState, Side, createPlayer, inReach, requestSplit, startLunge, stepPlayer } from './player';
+import { Assist, PLAYER, PlayerState, ReachState, Side, bodySnapshot, createPlayer, inReach, requestSplit, startLunge, stepPlayer } from './player';
 import type { Box } from './rules';
 import {
   ContactContext,
@@ -85,6 +85,9 @@ export interface PlayerAssist extends Assist {
 /** Скільки триває split-step у повітрі (≈ 2·vz/g). */
 const SPLIT_AIR = 0.2;
 
+/** Наскільки назад ідеальний таймінг шукає точку вже пройденого польоту, с (далі за ±0.15 оцінка вже найгірша). */
+const IDEAL_LOOKBACK = 0.25;
+
 export class World {
   readonly players: [PlayerState, PlayerState] = [createPlayer(1), createPlayer(-1)];
   readonly shuttle: ShuttleState = createShuttle();
@@ -115,7 +118,15 @@ export class World {
     this.path = predictFlight(from, vel).samples;
     this.pathT0 = this.time;
     this.splitDone = [false, false];
+    this.trail = [[], []];
+    this.players.forEach((p, i) => this.trail[i].push(bodySnapshot(p)));
   }
+
+  /**
+   * Де був кожен гравець у кожен крок поточного польоту: trail[i][k] — у момент pathT0 + k·SIM_DT,
+   * як samples. Ідеальний таймінг рахується відносно того, де гравець справді стояв, коли волан пролітав.
+   */
+  private trail: [ReachState[], ReachState[]] = [[], []];
 
   /**
    * Асист split-step: поки волан летить до суперника, щокроку оцінюємо момент його удару
@@ -221,6 +232,7 @@ export class World {
         p.prevZ = 0;
         p.mode = 'ground';
       }
+      if (this.shuttle.phase === 'flight') this.trail[i].push(bodySnapshot(p));
       this.stepPlayerSwing(i as 0 | 1, input);
     }
 
@@ -281,7 +293,7 @@ export class World {
     if (p.swing?.phase === 'charge' && p.swing.swingAt === null) this.updateStroke(i);
     if (r.event === 'release' && p.swing) {
       // Стоячи не дістати — ідеал там, де дістане (вже почалий чи ще запланований) випад.
-      this.idealTime[i] = this.findIdealTime(p) ?? this.lungePlan(i, AUTO_LUNGE.lead + lead)?.t ?? null;
+      this.idealTime[i] = this.idealSwingTime(p) ?? this.lungePlan(i, AUTO_LUNGE.lead + lead)?.t ?? null;
       const ideal = this.idealTime[i];
       // Асист таймінгу: якщо відпустив зарано — замах чекає до ідеального моменту.
       if (this.assist[i].autoTiming && ideal !== null && ideal - 0.02 > this.time) p.swing.swingAt = ideal - 0.02;
@@ -388,8 +400,27 @@ export class World {
     return this.best(p)?.pos ?? null;
   }
 
-  private findIdealTime(p: PlayerState): number | null {
-    return this.best(p)?.t ?? null;
+  /**
+   * Ідеальний момент для оцінки таймінгу: найзручніша точка всього польоту, включно з уже пройденою, —
+   * для пройденої частини відносно того, де гравець тоді був, для майбутньої — звідки він зараз.
+   * Якщо рахувати лише майбутнє, пізній відпуск завжди «Perfect»: найкраща точка, що лишилась, і є «зараз».
+   * Назад дивимось лише на IDEAL_LOOKBACK: волан, що давно пролетів повз (над гравцем біля сітки), — не той удар.
+   * Цим самим моментом AI вирішує, коли відпустити кнопку.
+   */
+  idealSwingTime(p: PlayerState): number | null {
+    if (this.shuttle.phase !== 'flight' || this.bodyHit || this.lastHitter === p.side) return null;
+    const trail = this.trail[p.side === 1 ? 0 : 1];
+    const kNow = Math.round((this.time - this.pathT0) / SIM_DT);
+    let best: { t: number; err: number } | null = null;
+    for (let k = Math.max(0, kNow - Math.round(IDEAL_LOOKBACK / SIM_DT)); k < this.path.length; k++) {
+      const pos = this.path[k];
+      if (pos.y * p.side <= 0) continue;
+      const body = k < trail.length ? trail[k] : p;
+      if (!inReach(body, pos)) continue;
+      const err = positionError(p.side, body.pos, body.z, pos);
+      if (!best || err < best.err - 1e-9) best = { t: this.pathT0 + k * SIM_DT, err };
+    }
+    return best?.t ?? null;
   }
 
   private tryContact(i: 0 | 1, input: PlayerInput): void {
@@ -414,7 +445,10 @@ export class World {
 
     sw.contacted = true;
     const ideal = this.idealTime[i];
-    const timingError = serving ? 0 : ideal === null ? null : this.time - ideal;
+    // Таймінг — від моменту відпуску (мах почався; з обманом — плюс затримка), а не від контакту:
+    // ранній мах ловить волан пізніше у вікні, але ракетка вже на виході — це Early.
+    const windowOpen = (sw.swingAt ?? this.time - sw.t) + delay;
+    const timingError = serving ? 0 : ideal === null ? null : windowOpen - ideal;
     const tg = timingError === null ? { grade: 'none' as const, factor: 0.7 } : gradeTiming(timingError);
     const posErr = serving ? 0 : positionError(p.side, p.pos, p.z, contact);
     const v = this.shuttle.vel;

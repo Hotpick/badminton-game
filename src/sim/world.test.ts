@@ -3,12 +3,47 @@ import { emptyInput } from '../input/types';
 import { SIM_DT } from './constants';
 import { gradeSplit } from './player';
 import { serviceBox } from './rules';
-import { AI_LEVELS, AiPlayer } from '../ai/aiPlayer';
+import { AI_LEVELS, AiPlayer, bestContact } from '../ai/aiPlayer';
 import { solveAngleForSpeed, solveForApex } from './trajectory';
 import { v3 } from './vec3';
 import { AUTO_LUNGE, World } from './world';
 
 describe('world', () => {
+  /** Кліар на гравця, що стоїть; відпуск «Високого» на `offset` с від найзручнішого моменту. */
+  function releaseClear(offset: number) {
+    const w = new World();
+    w.players[0].pos = { x: 0.3, y: 5.6 };
+    const from = v3(0, -4, 2.3);
+    w.launch(from, solveForApex(from, { x: 0.1, y: 5.6 }, 7.5)!.vel, -1);
+    const ideal = bestContact(w, w.players[0])!.t;
+    let pressed = false;
+    for (let t = 0; t < 4; t += SIM_DT) {
+      const now = w.time + SIM_DT;
+      const input = emptyInput();
+      if (now >= ideal + offset - 0.2 && now < ideal + offset) {
+        input.shot.high = true;
+        if (!pressed) input.shotPressed = 'high';
+        pressed = true;
+      }
+      w.step([input, null]);
+      const c = w.drainEvents().find((e) => e.type === 'contact');
+      if (c?.type === 'contact') return c;
+    }
+    return null;
+  }
+
+  it('grades timing from the release, both ways: a late or early swing is not Perfect', () => {
+    expect(releaseClear(0)?.timing).toBe('perfect');
+    // Пізній відпуск: волан ще в досяжності, але найзручніша точка вже пройдена.
+    const late = releaseClear(0.12)!;
+    expect(late.timing).toBe('late');
+    expect(late.timingError!).toBeGreaterThan(0.1);
+    // Ранній: волан влітає у вікно пізніше, але мах уже почався.
+    const early = releaseClear(-0.12)!;
+    expect(early.timing).toBe('early');
+    expect(early.quality).toBeLessThan(releaseClear(0)!.quality);
+  });
+
   it('a smash at a standing player hits the body', () => {
     const w = new World();
     const me = w.players[0];
