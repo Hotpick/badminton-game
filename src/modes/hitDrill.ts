@@ -13,7 +13,7 @@ import { previewInterception } from '../render/interception';
 import { COLORS, groundCircle, toScreen } from '../render/view';
 import { COURT, SIM_DT } from '../sim/constants';
 import { PLAYER, SplitGrade, gradeSplit, requestSplit } from '../sim/player';
-import { SHOT_NAMES, TimingGrade, type ShotType, strokeFor } from '../sim/shots';
+import { SHOT_NAMES, TimingGrade, type ShotType, lateTag, shotCaption, strokeFor } from '../sim/shots';
 import { newSwing } from '../sim/swing';
 import { SHOT_PRESETS } from '../sim/shotPresets';
 import { solveShot } from '../sim/trajectory';
@@ -174,7 +174,7 @@ export class HitDrill implements Mode {
         this.playerView.strike(this.world.players[0], e.contact, e.shot);
         this.contact = e;
         const t = TIMING_LABEL[e.timing];
-        toast([{ text: SHOT_NAMES[e.shot] }, { text: `${t.text} · ${Math.round(e.quality * 100)}% · ${Math.round(e.speed * 3.6)} км/год`, cls: t.cls }]);
+        toast([{ text: shotCaption(e.shot, e.intended) }, { text: `${t.text}${lateTag(e.readiness)} · ${Math.round(e.quality * 100)}% · ${Math.round(e.speed * 3.6)} км/год`, cls: lateTag(e.readiness) ? 'warn' : t.cls }]);
         this.touch?.feedback(e.timing === 'perfect', this.vibration);
         if (this.drill === 'serve') this.setPhase('flight');
       } else if (e.type === 'whiff' && e.side === 1 && !this.contact) {
@@ -419,6 +419,7 @@ export class HitDrill implements Mode {
         <dt>Якість</dt><dd>${c ? `${Math.round(c.quality * 100)}%` : '—'}</dd>
         <dt>Позиція тіла</dt><dd>${c ? `${Math.round((1 - c.positionError) * 100)}%` : '—'}</dd>
         <dt>Баланс</dt><dd>${c ? `${Math.round(c.balance * 100)}%` : '—'}</dd>
+        <dt>Готовність</dt><dd>${c ? `<span class="${lateTag(c.readiness) ? 'warn' : 'ok'}">${Math.round(c.readiness * 100)}%</span>` : '—'}</dd>
         <dt>Сила</dt><dd>${c ? `${Math.round(c.power * 100)}%` : '—'}</dd>
         <dt>Швидкість</dt><dd>${c ? `${Math.round(c.speed * 3.6)} км/год` : '—'}</dd>
         <dt>Split-step</dt><dd>${l ? splitLabel[l.split] : '—'}</dd>

@@ -1,6 +1,6 @@
 import { describe, test } from 'vitest';
 import { AI_LEVELS, AiLevelId, AiPlayer } from '../ai/aiPlayer';
-import { seeded } from '../ai/sim.testutil';
+import { playRally, seeded } from '../ai/sim.testutil';
 import { emptyInput } from '../input/types';
 import { SIM_DT } from './constants';
 import { inReach } from './player';
@@ -13,7 +13,10 @@ import { World } from './world';
  * Skipped in `npm test`; run with:
  *   POSITIONING_AUDIT=1 npx vitest run src/sim/positioning.audit.test.ts --silent=false
  */
-const enabled = !!(globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.POSITIONING_AUDIT;
+const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
+const enabled = !!env.POSITIONING_AUDIT;
+/** Rallies per level matchup (AUDIT_RALLIES, default 120). */
+const MATCHUP_RALLIES = Number(env.AUDIT_RALLIES ?? 120);
 
 interface HighShot { name: string; from: { x: number; y: number; z: number }; apex: number }
 const HIGH_SHOTS: HighShot[] = [
@@ -52,7 +55,7 @@ function rearReach(shot: HighShot, start: { x: number; y: number }, react: numbe
   return `${shot.name.padEnd(27)} start y=${start.y.toFixed(1)} | flight ${flight.toFixed(2)} s | overhead reach ${f(firstOver)}–${f(lastOver)} s`;
 }
 
-interface ContactRow { incoming: string; fromFront: boolean; wait: number; run: number; q: number; pe: number; z: number; lunge: boolean }
+interface ContactRow { incoming: string; fromFront: boolean; wait: number; run: number; q: number; pe: number; z: number; lunge: boolean; ready: number; downgraded: boolean; shot: string }
 
 /** AI vs AI rallies; one row per contact. `wait` = time the hitter already stood within 0.4 m of the contact spot. */
 function contactRows(a: AiLevelId, b: AiLevelId, n: number): ContactRow[] {
@@ -94,6 +97,9 @@ function contactRows(a: AiLevelId, b: AiLevelId, n: number): ContactRow[] {
           pe: e.positionError,
           z: e.contact.z - p.z,
           lunge: p.mode === 'lunge' || p.mode === 'recover',
+          ready: e.readiness,
+          downgraded: e.intended !== e.shot,
+          shot: e.shot,
         });
         lastShot = e.shot;
         const o = 1 - i;
@@ -125,10 +131,28 @@ describe.runIf(enabled)('court positioning audit', () => {
         groups.set(key, [...(groups.get(key) ?? []), r]);
       }
       const line = (k: string, g: ContactRow[]) =>
-        `${k.padEnd(34)} n=${String(g.length).padStart(4)}  wait ${median(g.map((r) => r.wait)).toFixed(2)} s  rushed ${pct(g, (r) => r.wait < 0.1)}  run ${mean(g.map((r) => r.run)).toFixed(1)} m  q ${mean(g.map((r) => r.q)).toFixed(2)}  posErr ${mean(g.map((r) => r.pe)).toFixed(2)}  overhead ${pct(g, (r) => r.z >= 2)}  lunge ${pct(g, (r) => r.lunge)}`;
+        `${k.padEnd(34)} n=${String(g.length).padStart(4)}  wait ${median(g.map((r) => r.wait)).toFixed(2)} s  rushed ${pct(g, (r) => r.wait < 0.1)}  run ${mean(g.map((r) => r.run)).toFixed(1)} m  q ${mean(g.map((r) => r.q)).toFixed(2)}  posErr ${mean(g.map((r) => r.pe)).toFixed(2)}  overhead ${pct(g, (r) => r.z >= 2)}  lunge ${pct(g, (r) => r.lunge)}  late ${pct(g, (r) => r.ready < 0.8)}  rushed ${pct(g, (r) => r.ready < 0.4)}`;
       const out = [`== ${a} vs ${b}: ${rows.length} contacts`, line('ALL', rows)];
       for (const [k, g] of [...groups.entries()].sort((x, y) => y[1].length - x[1].length)) if (g.length >= 15) out.push(line(k, g));
+      const smashes = rows.filter((r) => r.shot.startsWith('smash'));
+      out.push(`downgraded shots ${pct(rows, (r) => r.downgraded)}; smashes ${pct(rows, (r) => r.shot.startsWith('smash'))} of contacts`);
+      out.push(`(${smashes.length} smashes)`);
       console.log(out.join('\n'));
     }
   }, 60000);
+
+  test('level matchups (wins of the first level)', () => {
+    const out: string[] = [];
+    for (const [a, b] of [['medium', 'easy'], ['hard', 'easy'], ['hard', 'medium']] as [AiLevelId, AiLevelId][]) {
+      let wins = 0;
+      let shots = 0;
+      for (let seed = 1; seed <= MATCHUP_RALLIES; seed++) {
+        const r = playRally(a, b, seed, seed % 2 ? 1 : -1);
+        if (r.winner === 1) wins++;
+        shots += r.shots;
+      }
+      out.push(`${a} vs ${b}: ${wins}/${MATCHUP_RALLIES}, ${(shots / MATCHUP_RALLIES).toFixed(1)} shots per rally`);
+    }
+    console.log(out.join('\n'));
+  }, 600000);
 });

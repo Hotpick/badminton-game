@@ -85,6 +85,46 @@ describe('world', () => {
     return null;
   }
 
+  /** Смеш з місця; `settled` — скільки гравець «устиг постояти» (примусово, ніби щойно прибіг). */
+  function smashWhenSettled(settled: number | null) {
+    const w = new World();
+    const p = w.players[0];
+    p.pos = { x: 0.3, y: 4.6 };
+    const from = v3(0, -4, 2.3);
+    w.launch(from, solveForApex(from, { x: 0.3, y: 4.6 }, 6.5)!.vel, -1);
+    const ideal = bestContact(w, p)!.t;
+    let pressed = false;
+    for (let t = 0; t < 4; t += SIM_DT) {
+      const now = w.time + SIM_DT;
+      const input = emptyInput();
+      if (now >= ideal - 0.5 && now < ideal) {
+        input.shot.power = true;
+        if (!pressed) input.shotPressed = 'power';
+        pressed = true;
+      }
+      if (settled !== null) p.settled = settled;
+      w.step([input, null]);
+      const c = w.drainEvents().find((e) => e.type === 'contact');
+      if (c?.type === 'contact') return { c, shotRecovery: p.shotRecovery };
+    }
+    return null;
+  }
+
+  it('a player who just arrived loses the full smash (readiness)', () => {
+    const ready = smashWhenSettled(null)!;
+    expect(ready.c.shot).toBe('smash');
+    expect(ready.c.intended).toBe('smash');
+    expect(ready.c.readiness).toBe(1);
+    expect(ready.shotRecovery).toBeGreaterThan(0);
+    const late = smashWhenSettled(0.12)!;
+    expect(late.c.shot).toBe('smash-half');
+    expect(late.c.intended).toBe('smash');
+    const rushed = smashWhenSettled(0)!;
+    expect(rushed.c.shot).toBe('clear-att');
+    expect(rushed.c.intended).toBe('smash');
+    expect(rushed.c.quality).toBeLessThan(ready.c.quality);
+  });
+
   it('a smash shows its side before the hit, and keeps it unless deceived', () => {
     const honest = smashWithTell(1, -1)!;
     expect(honest.shot).toMatch(/^smash/);

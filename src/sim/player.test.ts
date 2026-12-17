@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PlayerInput, emptyInput } from '../input/types';
 import { SIM_DT } from './constants';
-import { PLAYER, PlayerState, createPlayer, gradeSplit, inReach, stepPlayer } from './player';
+import { PLAYER, PlayerState, READY, SHOT_RECOVERY, createPlayer, gradeSplit, inReach, readiness, startLunge, startShotRecovery, stepPlayer } from './player';
 import { newSwing } from './swing';
 import { v3 } from './vec3';
 
@@ -144,5 +144,49 @@ describe('assist', () => {
     p.pos = { x: 2, y: 1 };
     for (let t = 0; t < 3; t += SIM_DT) stepPlayer(p, emptyInput(), { autoReturn: true });
     expect(Math.hypot(p.pos.x, p.pos.y - PLAYER.baseDepth)).toBeLessThan(0.2);
+  });
+});
+
+describe('readiness and recovery after a shot (docs/court-positioning.md)', () => {
+  it('readiness builds up while standing and resets while running', () => {
+    const p = createPlayer(1);
+    run(p, hold(0, 1), 0.5);
+    expect(readiness(p)).toBe(0);
+    run(p, emptyInput(), 0.15); // braking from a run
+    run(p, emptyInput(), READY.time + 0.05);
+    expect(readiness(p)).toBe(1);
+  });
+
+  it('a lunge counts as ready', () => {
+    const p = createPlayer(1);
+    run(p, hold(0, -1), 0.4);
+    expect(readiness(p)).toBe(0);
+    startLunge(p, { x: 0, y: -1 });
+    expect(readiness(p)).toBe(1);
+  });
+
+  it('recovery after a shot slows the first step; a jump smash costs the most', () => {
+    const away = (shot: (p: PlayerState) => void) => {
+      const p = createPlayer(1);
+      shot(p);
+      run(p, hold(1, 0), 0.3);
+      return p.pos.x;
+    };
+    const free = away(() => {});
+    const side = away((p) => startShotRecovery(p, false));
+    const overhead = away((p) => startShotRecovery(p, true));
+    expect(side).toBeLessThan(free);
+    expect(overhead).toBeLessThan(side);
+    const p = createPlayer(1);
+    p.mode = 'jump';
+    startShotRecovery(p, true);
+    expect(p.shotRecovery).toBe(SHOT_RECOVERY.jump);
+  });
+
+  it('a lunge keeps its own recovery', () => {
+    const p = createPlayer(1);
+    startLunge(p, { x: 0, y: -1 });
+    startShotRecovery(p, false);
+    expect(p.shotRecovery).toBe(0);
   });
 });

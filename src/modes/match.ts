@@ -31,7 +31,7 @@ import {
   serviceBox,
   sideOf,
 } from '../sim/rules';
-import { SHOT_NAMES } from '../sim/shots';
+import { lateTag, shotCaption } from '../sim/shots';
 import { lerp } from '../sim/vec3';
 import { World } from '../sim/world';
 import { Scoreboard } from '../ui/scoreboard';
@@ -211,7 +211,7 @@ export class MatchMode implements Mode {
         if (human) {
           const name = this.config.opponent.kind === 'gamepad' ? `${this.names[idOf(e.side)]}: ` : '';
           const t = TIMING_LABEL[e.timing];
-          toast([{ text: name + SHOT_NAMES[e.shot] }, { text: t, cls: e.timing === 'perfect' || e.timing === 'good' ? 'ok' : 'warn' }], 800);
+          toast([{ text: name + shotCaption(e.shot, e.intended) }, { text: t + lateTag(e.readiness), cls: (e.timing === 'perfect' || e.timing === 'good') && !lateTag(e.readiness) ? 'ok' : 'warn' }], 800);
           if (e.side === 1) this.touch?.feedback(e.timing === 'perfect', this.config.settings.vibration);
         }
       } else if (this.phase === 'rally' && e.type === 'land') {

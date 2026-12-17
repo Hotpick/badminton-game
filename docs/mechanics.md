@@ -88,6 +88,17 @@ An overhead power shot hit in the air becomes a *jump smash*.
 **Balance**, from 0 to 1. Lunges cost 0.35, landings and hard braking cost some too. It comes back at
 0.9 per second while standing. It scales shot quality (§6).
 
+**Readiness** (`readiness`, `READY`), from 0 to 1: how long the player has already been standing
+(speed below 1 m/s), reaching 1 after 0.25 s. Running resets it to 0. In the air (split-step, jump)
+it is frozen. A lunge counts as fully ready from its start, so net play is not punished. Inside the
+contact window (after the release) the threshold is 1.5 m/s, because the stick both aims and moves the
+body at that moment. While charging it stays at 1 m/s: walking into the shot while charging is being late.
+It caps the overhead power shots and scales quality (§6, §7).
+
+**Recovery after your own shot** (`startShotRecovery`, `SHOT_RECOVERY`). Right after contact,
+acceleration drops to 35% (braking does not): 0.25 s after an overhead, 0.4 s after a jump smash
+(counted from the landing), 0.1 s after a side or under stroke. A lunge keeps its own 0.4 s recovery.
+
 **Racket reach** (`reachVolume`, `inReach`). A cylinder of radius 1.35 around the body, from 0.25 m up
 to shoulder height (1.45 m). Above that, a dome reaching about 2.75 m. During a lunge the reach shifts
 0.55 forward and 0.45 lower, grows by 0.15, and the lowest reachable point drops to 0.05 m.
@@ -122,8 +133,11 @@ before the ideal moment.
 ## 6. Contact quality — `src/sim/shots.ts`, `World.tryContact`
 
 ```
-quality = timing × (1 − 0.45·positionError) × (0.6 + 0.4·balance) × pressure      (clamped to 0..1)
+quality = timing × (1 − 0.45·positionError) × (0.6 + 0.4·balance) × pressure × readiness factor
 ```
+
+**Readiness factor** (`READINESS`): 1 when readiness ≥ 0.8, 0.85 from 0.4 (*late*), 0.7 below (*rushed*).
+Serves always count as ready.
 
 **Timing** (`gradeTiming`): the error is *release time − ideal moment*. With deception, add the
 0.08 s delay to the release time. The contact time doesn't count. An early swing that catches the
@@ -192,7 +206,7 @@ Zone is measured from the net: front < 2.3, mid 2.3–4.6, rear > 4.6.
 | High (J) | Clear | Lift in the front zone, otherwise Clear | Lift |
 | Flat (I) | Attacking clear | Push in front, otherwise Drive | Push in front, otherwise Attacking lift |
 | Soft (K) | Drop (power ≤ 0.55) or Fast drop. With slice: Slice drop (aiming cross) or Reverse slice | Net shot or Cross net in front, otherwise Block | same as side |
-| Power (L) | Net kill (front zone and above the net); in the air → Jump smash; power < 0.25 → Stick smash, < 0.6 → Half smash, else Smash | Net kill in front above the net, otherwise Drive | Attacking lift |
+| Power (L) | Net kill (front zone and above the net); rushed → Attacking clear; power < 0.25 → Stick smash; late or power < 0.6 → Half smash; else Smash, or Jump smash in the air | Net kill in front above the net, otherwise Drive | Attacking lift |
 
 **Serve:** J high, K short, L flick, I drive. The direction is always diagonal; the stick moves it
 towards the centre line or the side line.
@@ -296,7 +310,9 @@ Only Medium and Hard use jump smash, slice and deception (Hard does so 15–30% 
   All are **off** by default on desktop. Timing assist is on by default on touch devices.
   P2 can steer relative to the screen or relative to the player.
 
-**Feedback during play:** a pop-up with the shot name and timing grade (human players only);
+**Feedback during play:** a pop-up with the shot name and timing grade (human players only).
+When the player was not ready, it adds "· не встиг", and a downgraded shot reads like
+"Smash → Half smash" (`shotCaption`, `lateTag`). Also:
 the shuttle trail coloured by shot family; a recorded racket sound; a landing mark coloured
 in / net / out; and the scoreboard.
 
@@ -351,3 +367,9 @@ These describe the current numbers, not the design intent.
     0.3–0.6.
 - **Time to react** (time from one hit to the next): after a drive about 0.51 s on median
   (0.25 s at least), after a push 0.72, a short serve 0.75, a net shot 0.93, a clear 2.2, a smash about 0.33.
+- **Readiness and recovery (E1, measured with `src/sim/positioning.audit.test.ts`).** Between AIs,
+  6–7% of all contacts are late and 2–3% rushed, and about 1% of shots get downgraded. The price shows up
+  where it should: after a lift on a receiver who was in front, 35–48% of contacts are late and 14–19%
+  rushed. Medium's overhead share there fell from 52% to 35%; Hard still reaches 86% of them overhead.
+  Clears stay calm (0% late, about 1 s of waiting). Level balance over 400 rallies: Medium beats Easy
+  311/400 (296 before), Hard beats Easy 364 (368), Hard beats Medium 304 (314).

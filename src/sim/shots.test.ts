@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PlayerInput, ShotFamily, emptyInput } from '../input/types';
 import { COURT, SIM_DT, inSinglesCourt } from './constants';
-import { ContactContext, DEFENCE, ShotType, contactQuality, counterTilt, gradeTiming, incomingPressure, planShot, pressureFactor, resolveShot, solvePlan } from './shots';
+import { ContactContext, DEFENCE, READINESS, ShotType, contactQuality, counterTilt, gradeTiming, incomingPressure, lateTag, planShot, pressureFactor, resolveShot, shotCaption, solvePlan } from './shots';
 import { SHOT_PRESETS } from './shotPresets';
 import { predictFlight, solveShot } from './trajectory';
 import { ContactEvent, LandEvent, World } from './world';
@@ -285,5 +285,43 @@ describe('smash defence: every reply has its price', () => {
     const good = planShot('smash', ctx({ ...rear, quality: 1 }), fixed);
     const poor = planShot('smash', ctx({ ...rear, quality: 0.4 }), fixed);
     expect(Math.abs(poor.aimTarget.y)).toBeLessThan(Math.abs(good.aimTarget.y) - 0.5);
+  });
+});
+
+describe('readiness (docs/court-positioning.md §3.2)', () => {
+  const power = (readiness: number, o: Partial<ContactContext> = {}) => resolveShot(ctx({ family: 'power', power: 1, readiness, ...o }));
+
+  it('a ready player smashes; a late one gets a half smash at most; a rushed one only an attacking clear', () => {
+    expect(power(1)).toBe('smash');
+    expect(power(0.6)).toBe('smash-half');
+    expect(power(0.2)).toBe('clear-att');
+  });
+
+  it('a jump smash needs full readiness', () => {
+    expect(power(1, { airborne: true })).toBe('smash-jump');
+    expect(power(0.6, { airborne: true })).toBe('smash-half');
+  });
+
+  it('a stick smash stays a stick smash when late', () => {
+    expect(power(0.6, { power: 0.1 })).toBe('smash-stick');
+  });
+
+  it('readiness does not change front-court or non-power shots', () => {
+    expect(resolveShot(ctx({ family: 'power', readiness: 0, contact: v3(0, 1.2, 2.0), body: { x: 0, y: 1.6 } }))).toBe('net-kill');
+    expect(resolveShot(ctx({ family: 'high', readiness: 0 }))).toBe('clear');
+  });
+
+  it('a rushed clear lands shorter', () => {
+    const fixed = () => 0.5;
+    const ready = planShot('clear', ctx({ readiness: 1 }), fixed);
+    const rushed = planShot('clear', ctx({ readiness: 0.2 }), fixed);
+    expect(Math.abs(ready.aimTarget.y) - Math.abs(rushed.aimTarget.y)).toBeCloseTo(READINESS.clearShort, 5);
+  });
+
+  it('the caption names the spoiled shot', () => {
+    expect(shotCaption('smash-half', 'smash')).toBe('Smash → Half smash');
+    expect(shotCaption('clear')).toBe('Clear');
+    expect(lateTag(1)).toBe('');
+    expect(lateTag(0.5)).not.toBe('');
   });
 });

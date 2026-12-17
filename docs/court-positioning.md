@@ -76,7 +76,11 @@ Agreed with the user on 2026-12-17. The numbers are starting values, to be tuned
 
 ### 3.2 Readiness (stage E1)
 - `readiness` goes from 0 to 1 over **0.25 s**, counted from the moment the player's speed falls
-  below **1 m/s**. A lunge counts as ready the moment the front foot plants: that is correct net technique.
+  below **1 m/s**. A lunge counts as fully ready from its start: it is correct net technique and has
+  its own costs (balance, recovery). *(Implemented from the lunge start rather than the foot plant,
+  so a late auto-lunge is not double-punished.)*
+- Inside the contact window (after the release) the speed threshold is 1.5 m/s: the stick aims and
+  moves the body at once, and aiming must not cost readiness. While charging it stays 1 m/s.
 - Overhead strokes:
 
   | Readiness | Effect |
@@ -168,18 +172,32 @@ Each stage ends with metrics, a demo, a commit of only its own files, and a ques
 
 | Stage | Status |
 |---|---|
-| E1 | planned |
+| E1 | done 2026-12-17 (`readiness`, `startShotRecovery`, `READINESS`, `shotCaption`/`lateTag`) |
 | E2 | planned |
 | E3 | planned |
 | E4 | planned |
 | Mid-court mini-game | not planned |
 
+### E1 results (2026-12-17)
+
+| Metric | Before | After E1 |
+|---|---|---|
+| Overhead after a lift on a receiver in front, Medium / Hard | 52% / 85% | **35%** / 86% |
+| Late / rushed contacts there, Medium / Hard | — | 48 / 19%, 35 / 14% |
+| Late contacts overall | — | 6–7% (rushed 2–3%) |
+| Wait under a clear | 0.92–1.03 s | unchanged |
+| Medium–Easy / Hard–Easy / Hard–Medium (400 rallies) | 296 / 368 / 314 | 311 / 364 / 304 |
+
+E1 adds the price of being late; it does not make anyone late. Hard still gets back in time, and
+clears still leave a second to spare. Making players late is the job of E2 (base) and E3 (AI that
+plays attacking clears and lifts against a player who is out of position).
+
 ## 7. Code map
 
 | Piece | Where |
 |---|---|
-| Movement, recovery modes, reach | `src/sim/player.ts` (`PLAYER`, `stepPlayer`, `inReach`) |
-| Contact quality, zones, shot choice | `src/sim/shots.ts` (`positionError`, `contactQuality`, `zoneOf`, `resolveShot`) |
+| Movement, recovery modes, reach, readiness | `src/sim/player.ts` (`PLAYER`, `READY`, `SHOT_RECOVERY`, `readiness`, `startShotRecovery`, `stepPlayer`, `inReach`) |
+| Contact quality, zones, shot choice | `src/sim/shots.ts` (`positionError`, `contactQuality`, `READINESS`, `readinessTier`, `zoneOf`, `resolveShot`, `shotCaption`, `lateTag`) |
 | Contact, auto-lunge, ideal timing | `src/sim/world.ts` (`tryContact`, `autoLunge`, `idealSwingTime`) |
 | AI base, shot weights, reaction | `src/ai/aiPlayer.ts` (`base`, `chooseShot`, `AI_LEVELS`) |
 | Audit | `src/sim/positioning.audit.test.ts` |

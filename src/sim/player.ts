@@ -39,7 +39,44 @@ export interface PlayerState {
   time: number;
   /** Поточний замах ракеткою (див. swing.ts). Керує ним World. */
   swing: Swing | null;
+  /** Скільки секунд гравець уже стоїть (швидкість < READY.slowSpeed). Основа готовності до удару. */
+  settled: number;
+  /** Скільки ще триває відновлення після власного удару (повільніший розгін), с. */
+  shotRecovery: number;
 }
+
+/**
+ * Готовність до удару: хто встиг стати під волан, б'є все; хто прибіг в останню мить — слабше
+ * (див. READINESS у shots.ts і docs/court-positioning.md).
+ */
+export const READY = {
+  /** Нижче цієї швидкості гравець «стоїть», м/с. */
+  slowSpeed: 1.0,
+  /**
+   * У вікні удару (після відпуску) поріг вищий: стік у цю мить і цілить, і зсуває тіло — це приціл, а не біг.
+   * Під час заряду — звичайний поріг: хто ще йде до волана, заряджаючи, — запізнюється.
+   */
+  swingSpeed: 1.5,
+  /** За скільки стояння готовність доходить до 1, с. */
+  time: 0.25,
+} as const;
+
+/** 0..1 — наскільки гравець устиг підготуватися до удару. */
+export function readiness(p: Pick<PlayerState, 'settled'>): number {
+  return Math.min(1, p.settled / READY.time);
+}
+
+/**
+ * Відновлення після власного удару: розгін слабшає на `accel` (гальма — ні).
+ * Стрибковий смеш — найдовше (рахується з приземлення), удар зверху — середньо, решта — коротко.
+ * Випад має своє відновлення (`lungeRecover`).
+ */
+export const SHOT_RECOVERY = {
+  overhead: 0.25,
+  jump: 0.4,
+  other: 0.1,
+  accel: 0.35,
+} as const;
 
 export interface Assist {
   /** Повертатися в базову позицію, коли немає вводу. */
@@ -107,7 +144,19 @@ export function createPlayer(side: Side): PlayerState {
     lastSplitLand: null,
     time: 0,
     swing: null,
+    settled: READY.time,
+    shotRecovery: 0,
   };
+}
+
+/** Почати відновлення після власного удару. `overhead` — удар зверху (з землі чи в стрибку). */
+export function startShotRecovery(p: PlayerState, overhead: boolean): void {
+  if (isLunging(p)) return;
+  p.shotRecovery = p.mode === 'jump' ? SHOT_RECOVERY.jump : overhead ? SHOT_RECOVERY.overhead : SHOT_RECOVERY.other;
+}
+
+function isLunging(p: Pick<PlayerState, 'mode' | 'modeDuration'>): boolean {
+  return p.mode === 'lunge' || (p.mode === 'recover' && p.modeDuration === PLAYER.lungeRecover);
 }
 
 /** Розкласти напрямок на «уперед до сітки» і «вбік» відносно гравця. */
@@ -150,6 +199,8 @@ export function startLunge(p: PlayerState, dir: { x: number; y: number }): void 
   const speed = Math.max(along, 0) * 0.5 + PLAYER.lungeSpeed;
   p.vel = { x: dir.x * speed, y: dir.y * speed };
   p.balance = Math.max(0, p.balance - 0.35);
+  // Випад — правильна техніка біля сітки, а не запізнення: готовність повна (ціна — баланс і відновлення).
+  p.settled = Math.max(p.settled, READY.time);
   setMode(p, 'lunge', PLAYER.lungeTime);
 }
 
@@ -215,8 +266,10 @@ export function stepPlayer(p: PlayerState, input: PlayerInput, assist: Assist, d
           target = { x: d.x * v, y: d.y * v };
         }
       }
+      const afterShot = p.shotRecovery > 0 ? SHOT_RECOVERY.accel : 1;
+      p.shotRecovery = Math.max(0, p.shotRecovery - dt);
       const recovering = p.mode === 'recover' ? 0.35 : 1;
-      const slow = recovering * swingMoveFactor(p.swing);
+      const slow = Math.min(recovering, afterShot) * swingMoveFactor(p.swing);
       const accel = (p.loaded > 0 ? PLAYER.accelLoaded : PLAYER.accel) * slow;
       // Заряд гальмує розгін, але не гальма: гравець, що заряджає, стає, а не ковзає.
       approach(p, target, accel, PLAYER.brake * recovering, dt);
@@ -265,6 +318,11 @@ export function stepPlayer(p: PlayerState, input: PlayerInput, assist: Assist, d
 
   // Баланс відновлюється, коли гравець стоїть на ногах.
   if (p.mode === 'ground') p.balance = Math.min(1, p.balance + 0.9 * dt);
+  // Готовність росте, поки гравець стоїть; біг її скидає. У повітрі (split, стрибок) — заморожена.
+  if (p.mode === 'ground' || p.mode === 'recover') {
+    const aiming = p.swing?.phase === 'swing';
+    p.settled = Math.hypot(p.vel.x, p.vel.y) < (aiming ? READY.swingSpeed : READY.slowSpeed) ? p.settled + dt : 0;
+  }
 
   p.footwork = classify(p);
 }

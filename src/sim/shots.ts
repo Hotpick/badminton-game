@@ -61,6 +61,16 @@ export const SHOT_NAMES: Record<ShotType, string> = {
   frame: 'Frame!',
 };
 
+/** Підпис удару для попапу: удар, зіпсований запізненням, — «Smash → Half smash». */
+export function shotCaption(shot: ShotType, intended: ShotType = shot): string {
+  return intended !== shot && shot !== 'frame' ? `${SHOT_NAMES[intended]} → ${SHOT_NAMES[shot]}` : SHOT_NAMES[shot];
+}
+
+/** Мітка запізнення для попапу (порожня, якщо гравець устиг підготуватися). */
+export function lateTag(r: number): string {
+  return readinessTier(r) === 'ready' ? '' : ' · не встиг';
+}
+
 export type Zone = 'front' | 'mid' | 'rear';
 
 export interface ContactContext {
@@ -80,6 +90,28 @@ export interface ContactContext {
   quality: number;
   /** 0..1 — тиск удару суперника (швидкість волана, що прилетів). За замовчуванням 0. */
   pressure?: number;
+  /** 0..1 — готовність гравця (`readiness` у player.ts). За замовчуванням 1. */
+  readiness?: number;
+}
+
+/**
+ * Ціна запізнення (docs/court-positioning.md §3.2): готовність ≥ `full` — усе; від `half` — смеш лише
+ * половинний; нижче — Сильний зверху стає атакуючим кліаром, а кліар коротшає. Якість — множник за рівнем.
+ */
+export const READINESS = {
+  full: 0.8,
+  half: 0.4,
+  /** Множник якості для 'late' і 'rushed'. */
+  quality: { ready: 1, late: 0.85, rushed: 0.7 },
+  /** Наскільки коротшає кліар у поспіху, м. */
+  clearShort: 0.6,
+} as const;
+
+export type ReadinessTier = 'ready' | 'late' | 'rushed';
+
+export function readinessTier(r: number): ReadinessTier {
+  if (r >= READINESS.full) return 'ready';
+  return r >= READINESS.half ? 'late' : 'rushed';
 }
 
 /**
@@ -186,10 +218,12 @@ export function resolveShot(ctx: ContactContext): ShotType {
     case 'power':
       if (zone === 'front' && aboveNet && stroke !== 'under') return 'net-kill';
       if (stroke === 'overhead') {
-        if (ctx.airborne) return 'smash-jump';
-        if (ctx.power < 0.25) return 'smash-stick';
-        if (ctx.power < 0.6) return 'smash-half';
-        return 'smash';
+        // Не встиг стати під волан — повного смешу немає.
+        const tier = readinessTier(ctx.readiness ?? 1);
+        if (tier === 'rushed') return 'clear-att';
+        if (ctx.power < 0.25 && !ctx.airborne) return 'smash-stick';
+        if (tier === 'late' || (ctx.power < 0.6 && !ctx.airborne)) return 'smash-half';
+        return ctx.airborne ? 'smash-jump' : 'smash';
       }
       if (stroke === 'side') return 'drive';
       return 'lift-att';
@@ -276,6 +310,8 @@ export function planShot(type: ShotType, ctx: ContactContext, rand: () => number
   // Лифт чи кліар під тиском — коротший; смеш з поганого контакту — ближче до сітки.
   if (HIGH_REPLIES.has(type)) depth -= DEFENCE.liftShort * (ctx.pressure ?? 0) * (1 - ctx.quality);
   if (type.startsWith('smash')) depth -= DEFENCE.smashShort * (1 - ctx.quality);
+  // Кліар у поспіху (не встиг стати за волан) — коротший.
+  if ((type === 'clear' || type === 'clear-att') && readinessTier(ctx.readiness ?? 1) === 'rushed') depth -= READINESS.clearShort;
   depth = Math.max(spec.depth[0] - 2, depth);
 
   // Напрямок: приціл убік; без прицілу — уздовж лінії від точки контакту.

@@ -1,9 +1,10 @@
 import { PlayerInput, emptyInput } from '../input/types';
 import { SIM_DT, inSinglesCourt } from './constants';
-import { Assist, PLAYER, PlayerState, ReachState, Side, bodySnapshot, createPlayer, inReach, requestSplit, startLunge, stepPlayer } from './player';
+import { Assist, PLAYER, PlayerState, ReachState, Side, bodySnapshot, createPlayer, inReach, readiness, requestSplit, startLunge, startShotRecovery, stepPlayer } from './player';
 import type { Box } from './rules';
 import {
   ContactContext,
+  READINESS,
   ShotPlan,
   ShotType,
   TimingGrade,
@@ -18,6 +19,7 @@ import {
   gradeTiming,
   planShot,
   positionError,
+  readinessTier,
   resolveShot,
   solvePlan,
   strokeFor,
@@ -53,6 +55,10 @@ export interface ContactEvent {
   timingError: number | null;
   positionError: number;
   balance: number;
+  /** 0..1 — готовність гравця в момент удару (`readiness`). */
+  readiness: number;
+  /** Який удар вийшов би з повною готовністю. Відмінний від `shot` — удар зіпсувало запізнення. */
+  intended: ShotType;
   /** 0..1 — тиск від швидкості волана, що прилетів (смеш — близько 1). */
   pressure: number;
   power: number;
@@ -459,7 +465,9 @@ export class World {
     const graded = timingError === null ? null : stance ? timingError / TELL.stanceWiden : timingError;
     const tg = graded === null ? { grade: 'none' as const, factor: 0.7 } : gradeTiming(graded);
     const posErr = serving ? 0 : positionError(p.side, p.pos, p.z, contact);
-    const quality = contactQuality(tg.factor, posErr, p.balance, pressureFactor(pressure, sw.family, tg.grade));
+    // Готовність: хто прибіг в останню мить, б'є слабше (подача — завжди готовий).
+    const ready = serving ? 1 : readiness(p);
+    const quality = contactQuality(tg.factor, posErr, p.balance, pressureFactor(pressure, sw.family, tg.grade)) * READINESS.quality[readinessTier(ready)];
 
     const ctx: ContactContext = {
       side: p.side,
@@ -475,8 +483,10 @@ export class World {
       serving,
       quality,
       pressure,
+      readiness: ready,
     };
     const shot = resolveShot(ctx);
+    const intended = ready >= READINESS.full ? shot : resolveShot({ ...ctx, readiness: 1 });
     const plan = planShot(shot, ctx, this.rand);
     const sol = solvePlan(plan, contact, p.side);
     // Неточний контрдрайв: ранній летить вище й довше, пізній — нижче, у сітку.
@@ -486,6 +496,7 @@ export class World {
     launchShuttle(this.shuttle, contact, sol.vel);
     this.cachePath(contact, sol.vel);
     this.lastHitter = p.side;
+    startShotRecovery(p, strokeFor(contact.z, p.mode === 'jump' ? 0.3 : 0) === 'overhead');
     const pred = { landing: this.path.length ? this.path[this.path.length - 1] : null };
     this.events.push({
       type: 'contact',
@@ -497,6 +508,8 @@ export class World {
       timingError,
       positionError: posErr,
       balance: p.balance,
+      readiness: ready,
+      intended,
       pressure,
       power: sw.power,
       speed: sol.speed,
