@@ -12,7 +12,8 @@ import { createServer } from 'vite';
 import { encodeGif } from './gif-encoder.mjs';
 
 const projectRoot = fileURLToPath(new URL('../', import.meta.url));
-const RIG = 'src/render/athletePose.ts';
+/** The athlete rig and its painter (the painter reads rig-only fields such as the racket normal). */
+const RIG = ['src/render/athletePose.ts', 'src/render/paintAthlete.ts'];
 const PRESETS = ['clear-def', 'smash', 'smash-jump', 'net', 'lift', 'serve-short'];
 const SEED = 10;
 /** Sim steps (120 Hz) before and after contact. Every second step is kept, so the GIF is 60 fps sampled. */
@@ -28,7 +29,7 @@ async function capture(browser, rigSource, crops) {
     plugins: [{
       name: 'phase-5-rig-version',
       enforce: 'pre',
-      load(id) { return rigSource && id === resolve(projectRoot, RIG) ? rigSource : null; },
+      load(id) { return rigSource?.get(id) ?? null; },
       transform(code, id) {
         if (id === resolve(projectRoot, 'src/main.ts')) return code + '\nObject.assign(window, { phase5App: app });';
       },
@@ -127,7 +128,8 @@ async function main(output, ref) {
     (!existsSync(chromium.executablePath()) && existsSync(chromeOnMac) ? chromeOnMac : undefined);
   const browser = await chromium.launch({ executablePath, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   try {
-    const baseline = execFileSync('git', ['show', `${ref}:${RIG}`], { cwd: projectRoot, encoding: 'utf8' });
+    const baseline = new Map(RIG.map((path) =>
+      [resolve(projectRoot, path), execFileSync('git', ['show', `${ref}:${path}`], { cwd: projectRoot, encoding: 'utf8' })]));
     const crops = {};
     const before = await capture(browser, baseline, crops);
     const after = await capture(browser, null, crops);

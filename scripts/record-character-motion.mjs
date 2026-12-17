@@ -17,6 +17,7 @@ export const RECORDINGS = {
   'split-step': { views: ['front', 'right'], keys: { ready: 8, unweight: 14, airborne: 18, landing: 25, push: 30, drive: 42, braking: 56, recovery: 84 } },
   run: { views: ['diagonal', 'right'], keys: { 'first-step': 8, stride: 27, 'opposite-stride': 39, braking: 66, settle: 80 } },
   footwork: { views: ['front', 'diagonal'], keys: { start: 6, chasse: 24, plant: 44, 'change-direction': 50, crossover: 66, braking: 100, recovery: 124 } },
+  retreat: { views: ['front', 'diagonal'], keys: { start: 6, 'side-on': 22, chasse: 30, crossover: 44, uncross: 52, braking: 60, recovery: 80 } },
   lunge: { views: ['right', 'diagonal'], keys: { approach: 13, plant: 23, deepest: 28, recovery: 41, settle: 55 } },
   'forward-lunge': { views: ['right', 'diagonal'], keys: { approach: 13, plant: 23, deepest: 28, recovery: 41, settle: 55 } },
   'side-lunge': { views: ['front', 'diagonal'], keys: { approach: 13, plant: 23, deepest: 28, recovery: 41, settle: 55 } },

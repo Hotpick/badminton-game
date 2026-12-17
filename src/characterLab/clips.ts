@@ -9,7 +9,7 @@ import { AthletePose, type Pose } from '../render/athletePose';
 export const FRAME_RATE = 60;
 const ticksPerFrame = SIM_HZ / FRAME_RATE;
 export const CLIPS = {
-  idle: 104, ready: 104, 'split-step': 110, run: 102, footwork: 150,
+  idle: 104, ready: 104, 'split-step': 110, run: 102, footwork: 150, retreat: 96,
   lunge: 60, 'forward-lunge': 60, 'side-lunge': 60,
   clear: 66, smash: 66, 'jump-smash': 78, backhand: 66, serve: 66, 'net-shot': 72,
 };
@@ -37,7 +37,7 @@ const lungeDirections = {
 };
 
 const start: Partial<Record<Animation, number>> = {
-  backhand: 5.2, clear: 5.0, run: 4.7, 'net-shot': 2.75,
+  backhand: 5.2, clear: 5.0, run: 4.7, 'net-shot': 2.75, retreat: 2.6,
 };
 const releaseTick = 42;
 const impactTick = releaseTick + 6;
@@ -52,6 +52,8 @@ function steer(animation: Animation, tick: number, input: PlayerInput) {
     input.splitPressed = tick === 24;
     if (tick >= 52 && tick < 104) input.move = { x: 1, y: 0 };
   }
+  // Deep retreat to the rear forehand corner: a long backward run that turns into crossover steps.
+  if (animation === 'retreat' && tick >= 10 && tick < 110) input.move = { x: 0.45, y: 0.89 };
   if (animation === 'footwork') {
     // Chassé to the right, plant and change direction, cover the left side, then recover.
     if (tick >= 10 && tick < 82) input.move = { x: 1, y: 0 };
@@ -64,7 +66,7 @@ function steer(animation: Animation, tick: number, input: PlayerInput) {
 }
 
 const autoReturn = (animation: Animation, tick: number) =>
-  (animation === 'split-step' && tick >= 112) || (animation === 'footwork' && tick >= 200);
+  (animation === 'split-step' && tick >= 112) || (animation === 'footwork' && tick >= 200) || (animation === 'retreat' && tick >= 150);
 
 function freshPlayer(animation: Animation) {
   const player = createPlayer(1);
@@ -121,7 +123,12 @@ export function buildClip(animation: Animation): ClipFrame[] {
     const shuttle = impact && tick < impactTick
       ? incoming ? { ...impact, y: impact.y + age * 3 } : impact
       : null;
-    const pose = rig.sample(player, 1, shuttle, serving, hit, null, null, animation === 'ready');
+    // The game forecasts the contact point and time once the shuttle is within 125 ms of a reachable
+    // swing (`previewInterception`). The Lab knows the contact exactly, so it passes the same forecast.
+    const ahead = (impactTick - tick) * SIM_DT;
+    const interception = impact && player.swing && !player.swing.contacted && ahead > 0 && ahead <= 0.125
+      ? { point: impact, seconds: ahead } : null;
+    const pose = rig.sample(player, 1, shuttle, serving, hit, null, interception, animation === 'ready');
     if (tick % ticksPerFrame === 0) {
       frames.push({ player: { ...player, pos: { ...player.pos }, vel: { ...player.vel } }, pose });
     }

@@ -65,6 +65,9 @@ export const PLAYER = {
   lungeTime: 0.3,
   lungeRecover: 0.4,
   lungeSpeed: 5.5,
+  /** Випад гальмує з частки `lungeBrakeAt` тривалості з уповільненням `lungeBrake` (м/с²). */
+  lungeBrakeAt: 0.45,
+  lungeBrake: 30,
   jumpRecover: 0.15,
   /** Скільки гравець може вийти за лінії корту (м). */
   outOfCourt: 1.0,
@@ -249,7 +252,7 @@ export function stepPlayer(p: PlayerState, input: PlayerInput, assist: Assist, d
     case 'lunge': {
       // Випад: вибух, потім «упор» ногою — швидке гальмування до кінця фази.
       const t = p.modeTime / p.modeDuration;
-      if (t > 0.45) approach(p, { x: 0, y: 0 }, 0, 30, dt);
+      if (t > PLAYER.lungeBrakeAt) approach(p, { x: 0, y: 0 }, 0, PLAYER.lungeBrake, dt);
       if (p.modeTime >= p.modeDuration) {
         p.vel = { x: 0, y: 0 };
         setMode(p, 'recover', PLAYER.lungeRecover);
@@ -268,18 +271,25 @@ export function stepPlayer(p: PlayerState, input: PlayerInput, assist: Assist, d
   p.footwork = classify(p);
 }
 
+/** Межі, в яких `confine` тримає гравця на його половині (м). */
+export function playerBounds(side: Side): { maxX: number; minY: number; maxY: number } {
+  const far = COURT.halfLength + PLAYER.outOfCourt;
+  return {
+    maxX: COURT.doublesHalfWidth + PLAYER.outOfCourt,
+    minY: side === 1 ? PLAYER.netGap : -far,
+    maxY: side === 1 ? far : -PLAYER.netGap,
+  };
+}
+
 /** Не пускати через сітку і далеко за межі корту. */
 function confine(p: PlayerState): void {
-  const maxX = COURT.doublesHalfWidth + PLAYER.outOfCourt;
-  const near = PLAYER.netGap;
-  const far = COURT.halfLength + PLAYER.outOfCourt;
+  const { maxX, minY, maxY } = playerBounds(p.side);
   const clampAxis = (v: number, lo: number, hi: number, axis: 'x' | 'y') => {
     if (v < lo || v > hi) p.vel[axis] = 0;
     return Math.min(hi, Math.max(lo, v));
   };
   p.pos.x = clampAxis(p.pos.x, -maxX, maxX, 'x');
-  if (p.side === 1) p.pos.y = clampAxis(p.pos.y, near, far, 'y');
-  else p.pos.y = clampAxis(p.pos.y, -far, -near, 'y');
+  p.pos.y = clampAxis(p.pos.y, minY, maxY, 'y');
 }
 
 function classify(p: PlayerState): Footwork {

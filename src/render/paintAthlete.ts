@@ -342,11 +342,15 @@ export function paintAthlete(g: Graphics, pose: Pose, appearance: CharacterAppea
   const gripShoulder = gripPoint(Math.min(1.86, shaftLength * 0.30 / u));
 
   function racket(): void {
-    // The string bed follows the shaft and rolls with the chest's lateral axis.
+    // The string bed spans the shaft and the frame's width axis, which is perpendicular to both
+    // the shaft and the string-bed normal (forearm pronation/supination rolls it about the grip).
     // Keep a narrow rim visible when the string bed turns edge-on.
     const point = pose.racketHead;
-    const orbit = pose.chestYaw;
-    const acrossFrame = projectPoint({ x: point.x + Math.cos(orbit) * 0.11, y: point.y + Math.sin(orbit) * 0.11, z: point.z });
+    const n = pose.racketNormal;
+    const sx = point.x - pose.handR.x, sy = point.y - pose.handR.y, sz = point.z - pose.handR.z;
+    const wx = sy * n.z - sz * n.y, wy = sz * n.x - sx * n.z, wz = sx * n.y - sy * n.x;
+    const wk = 0.11 / Math.max(1e-6, Math.hypot(wx, wy, wz));
+    const acrossFrame = projectPoint({ x: point.x + wx * wk, y: point.y + wy * wk, z: point.z + wz * wk });
     const frameProjection = Math.abs((acrossFrame.x - racketHead.x) * shaft.y - (acrossFrame.y - racketHead.y) * shaft.x);
     const length = Math.min(4.5 * u, Math.hypot(1.75 * u, shaftLength * 0.27));
     const width = Math.min(3.0 * u, Math.hypot(1.25 * u, frameProjection));

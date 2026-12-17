@@ -1,4 +1,4 @@
-// Builds the Phase 5 motion report from two `record:motion` runs (and an optional `record:court` run):
+// Builds the motion comparison report from two `record:motion` runs (and an optional `record:court` run):
 // side-by-side slow-motion GIFs, keyframe strips and a table of 3D motion metrics.
 // Usage: npm run compare:motion -- <before-dir> <after-dir> <report.html> [court-dir]
 import { readFileSync, existsSync } from 'node:fs';
@@ -14,7 +14,12 @@ const ROWS = [
   ['elbowLiftMax', 'Elbow above shoulder before contact (cm)'], ['footSlideMaxMm', 'Grounded foot slide, worst frame (mm)'],
   ['racketPeak', 'Racket head peak (m/s)'], ['racketPeakFrame', 'Peak frame'], ['racketAtContact', 'Racket head at contact (m/s)'],
   ['racketLengthAtContact', 'Hand→rim at contact (m, racket 0.538)'],
+  ['racketPeakOffset', 'Racket peak frame − contact frame'], ['racketDropIntoContact', 'Racket slowdown into contact (m/s, ≤ 0 is good)'],
+  ['racketAfterContact', 'Racket head one frame after contact (m/s)'], ['prepArcCm', 'Racket preparation distance from contact (cm)'],
+  ['leadHeelSkidMm', 'Lead heel skid after touchdown (mm)'], ['crossoverFrames', 'Frames with crossed feet'],
+  ['legGapMinCm', 'Closest leg bone axes (cm)'], ['takeoffDipCm', 'Pelvis dip around takeoff (cm)'],
 ];
+const TITLE = process.env.MOTION_REPORT_TITLE ?? 'Phase 6 · Final animation review';
 
 function readGif(file) {
   const buffer = readFileSync(file);
@@ -84,7 +89,7 @@ async function main(beforeDir, afterDir, report, courtDir) {
       + '</section>';
   }
   const nav = Object.keys(after.clips).map((c) => `<a href="#${esc(c)}">${esc(c)}</a>`).join('') + (court ? '<a href="#court">gameplay</a>' : '');
-  await writeFile(report, `<!doctype html><html lang="en"><meta charset="utf-8"><title>Phase 5 · Animation polish</title>
+  await writeFile(report, `<!doctype html><html lang="en"><meta charset="utf-8"><title>${esc(TITLE)}</title>
 <style>
 body{margin:0;background:#101a1c;color:#d9e6e1;font:14px/1.45 system-ui,sans-serif}
 header{position:sticky;top:0;background:#101a1cee;padding:12px 24px;border-bottom:1px solid #2a3b3d;z-index:1}
@@ -98,7 +103,7 @@ figcaption{font-size:12px;color:#8aa29b}table{border-collapse:collapse;margin-to
 th,td{padding:3px 10px;border-bottom:1px solid #22302f;text-align:left}td{font-variant-numeric:tabular-nums}
 tr.changed td:last-child{color:#ffd28a}
 </style>
-<header><h1>Phase 5 · Animation polish & badminton biomechanics</h1><nav>${nav}</nav></header>
+<header><h1>${esc(TITLE)}</h1><nav>${nav}</nav></header>
 ${sections.join('\n')}
 ${court}
 </html>
