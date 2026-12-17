@@ -198,7 +198,6 @@ export class Menu {
         return [
           { kind: 'action', label: 'Тренування ударів', hint: 'Робот подає — ти повертаєш', act: () => this.pick({ kind: 'hit-drill' }) },
           { kind: 'action', label: 'Лабораторія ударів', hint: 'Фізика польоту волана: будь-який удар з будь-якої точки', act: () => this.pick({ kind: 'shot-lab' }) },
-          { kind: 'action', label: 'Дивитися AI проти AI', sub: true, hint: 'Матч двох AI — подивитися, як грають рівні', act: () => this.go('ai-vs-ai') },
           this.backItem(),
         ];
       case 'ai-vs-ai':
@@ -228,7 +227,8 @@ export class Menu {
         disabled: pads.length === 0,
         act: () => this.go('two-p'),
       },
-      { kind: 'action', label: 'Практика', sub: true, hint: 'Тренування ударів, лабораторія, AI проти AI', act: () => this.go('practice') },
+      { kind: 'action', label: 'AI проти AI', sub: true, hint: 'Матч двох AI — подивитися, як грають рівні', act: () => this.go('ai-vs-ai') },
+      { kind: 'action', label: 'Практика', sub: true, hint: 'Тренування ударів і лабораторія', act: () => this.go('practice') },
       { kind: 'action', label: 'Налаштування', sub: true, hint: 'Асисти для кожного гравця, керування, графіка', act: () => this.go('settings') },
     ];
   }
