@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PlayerInput, emptyInput } from '../input/types';
 import { SIM_DT } from './constants';
 import { PLAYER, PlayerState, createPlayer, gradeSplit, inReach, stepPlayer } from './player';
+import { newSwing } from './swing';
 import { v3 } from './vec3';
 
 const noAssist = { autoReturn: false };
@@ -24,6 +25,19 @@ function timeToCover(p: PlayerState, x: number, y: number, dist: number): number
 }
 
 describe('player movement', () => {
+  it('a full charge roots the player; a fresh swing barely slows them', () => {
+    const dist = (power: number | null) => {
+      const p = createPlayer(1);
+      p.pos = { x: -2, y: 4 };
+      if (power !== null) p.swing = { ...newSwing('power'), power };
+      run(p, hold(1, 0), 0.6);
+      return p.pos.x + 2;
+    };
+    const free = dist(null);
+    expect(dist(0)).toBeGreaterThan(0.8 * free);
+    expect(dist(1)).toBeLessThan(0.5 * free);
+  });
+
   it('runs forward faster than backwards (P1 forward = up the screen)', () => {
     const a = createPlayer(1);
     a.pos.y = 6.5;

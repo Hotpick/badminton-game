@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PlayerInput, ShotFamily, emptyInput } from '../input/types';
 import { COURT, SIM_DT, inSinglesCourt } from './constants';
-import { ContactContext, ShotType, contactQuality, gradeTiming, planShot, resolveShot, solvePlan } from './shots';
+import { ContactContext, ShotType, contactQuality, gradeTiming, incomingPressure, planShot, pressureFactor, resolveShot, solvePlan } from './shots';
 import { SHOT_PRESETS } from './shotPresets';
 import { predictFlight, solveShot } from './trajectory';
 import { ContactEvent, LandEvent, World } from './world';
@@ -90,6 +90,17 @@ describe('shot planning', () => {
     expect(gradeTiming(0.12).grade).toBe('late');
     expect(contactQuality(1, 0, 1)).toBe(1);
     expect(contactQuality(0.65, 0.5, 0.3)).toBeLessThan(0.45);
+  });
+
+  it('a fast incoming shuttle pressures the return; a block absorbs it best', () => {
+    expect(incomingPressure(6.4)).toBe(0); // кліар
+    expect(incomingPressure(13.5)).toBe(1); // повний смеш
+    const p = incomingPressure(13);
+    expect(pressureFactor(p, 'soft')).toBeGreaterThan(pressureFactor(p, 'flat'));
+    expect(pressureFactor(p, 'flat')).toBeGreaterThan(pressureFactor(p, 'high'));
+    expect(pressureFactor(p, 'high')).toBeGreaterThan(pressureFactor(p, 'power'));
+    expect(pressureFactor(1, 'power')).toBeCloseTo(0.6);
+    expect(pressureFactor(0, 'power')).toBe(1);
   });
 });
 

@@ -293,8 +293,32 @@ export function positionError(side: Side, body: { x: number; y: number }, bodyZ:
   return err;
 }
 
-export function contactQuality(timingFactor: number, posErr: number, balance: number): number {
-  return Math.max(0, Math.min(1, timingFactor * (1 - 0.45 * posErr) * (0.6 + 0.4 * balance)));
+/**
+ * Тиск удару суперника: швидкий волан (смеш, kill) лишає менше часу на замах.
+ * М'який блок гасить швидкість, плаский — частково, високий підйом і контрсмеш — майже ні.
+ */
+export const PRESSURE = {
+  /** Швидкість волана в момент контакту, з якої починається тиск, м/с (кліар приходить ≈6.4). */
+  from: 6.5,
+  /** Швидкість повного тиску, м/с (повний смеш приходить ≈13). */
+  full: 13.5,
+  /** Найбільша втрата якості при повному тиску й удар без поглинання. */
+  max: 0.4,
+  absorb: { soft: 0.75, flat: 0.45, high: 0.2, power: 0 } satisfies Record<ShotFamily, number>,
+};
+
+/** 0..1 — тиск від швидкості волана, що прилетів. */
+export function incomingPressure(speed: number): number {
+  return Math.max(0, Math.min(1, (speed - PRESSURE.from) / (PRESSURE.full - PRESSURE.from)));
+}
+
+/** Множник якості за тиском для обраного сімейства удару. */
+export function pressureFactor(pressure: number, family: ShotFamily): number {
+  return 1 - PRESSURE.max * pressure * (1 - PRESSURE.absorb[family]);
+}
+
+export function contactQuality(timingFactor: number, posErr: number, balance: number, pressureMul = 1): number {
+  return Math.max(0, Math.min(1, timingFactor * (1 - 0.45 * posErr) * (0.6 + 0.4 * balance) * pressureMul));
 }
 
 /** Корисне для перевірки сітки в тестах. */

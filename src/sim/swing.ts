@@ -41,9 +41,20 @@ export const SWING = {
   deceptionDelay: 0.08,
   /** Скільки триває відновлення після замаху, с. */
   recover: 0.22,
-  /** Швидкість руху під час замаху (частка від звичайної). */
+  /** Швидкість руху на початку замаху (частка від звичайної). */
   chargeMoveFactor: 0.85,
+  /**
+   * Швидкість руху з повним зарядом: заряд «прив'язує» до місця.
+   * Повна сила — лише тому, хто встиг стати під волан заздалегідь.
+   */
+  chargeRoot: 0.4,
 } as const;
+
+/** Частка звичайної швидкості руху під час замаху: від chargeMoveFactor (сила 0) до chargeRoot (сила 1). */
+export function swingMoveFactor(s: Swing | null): number {
+  if (!s || s.phase === 'recover') return 1;
+  return SWING.chargeMoveFactor + (SWING.chargeRoot - SWING.chargeMoveFactor) * s.power;
+}
 
 export function newSwing(family: ShotFamily): Swing {
   return {

@@ -828,8 +828,13 @@ export class AthletePose {
     const aim = hit ? sub(hit.point, shR) : approaching ? preview! :
       reachable ? sub(target, shR) : nominal;
     const aimed = hit !== null || approaching || reachable;
+    // Волан під плечем або позаду нього (випад проносить тіло повз точку контакту): кисть лишається
+    // позаду волана, обід дивиться вперед-униз. Інакше кисть виходила вперед, і напрям ракетки
+    // в контакті перекидався назад за кілька кадрів — ривок 60–85° на кадрі удару.
+    const ahead = -p.side * aim.y;
+    const poleForward = high || !fore ? 0.21 : 0.21 - 0.56 * (1 - smooth(0.05, 0.3, ahead));
     const wristPole = serve && shot !== 'serve-high' ? local(1, 0.14, 0.22) :
-      local(0.34 * sign, 0.21, high ? -0.54 : -0.96);
+      local(0.34 * sign, poleForward, high ? -0.54 : -0.96);
     const extension = clamp(len(aim) - SHAFT + 0.065, Math.max(0.365, SHAFT - len(aim) + 0.005), ARM);
     const wrist = joint(v3(), aim, wristPole, extension, SHAFT);
     const strike = unit(sub(aim, wrist));

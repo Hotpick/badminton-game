@@ -1,7 +1,7 @@
 import { Controller, PlayerInput, ShotFamily, emptyInput } from '../input/types';
 import { COURT, SIM_DT, inSinglesCourt, netHeightAt } from '../sim/constants';
 import { PlayerState, Side, inReach, maxSpeedIn } from '../sim/player';
-import { positionError, strokeFor, zoneOf } from '../sim/shots';
+import { incomingPressure, positionError, strokeFor, zoneOf } from '../sim/shots';
 import { SWING } from '../sim/swing';
 import type { Vec3 } from '../sim/vec3';
 import type { World } from '../sim/world';
@@ -172,10 +172,12 @@ export class AiPlayer implements Controller {
     const dist = Math.hypot(plan.stand.x - me.pos.x, plan.stand.y - me.pos.y);
 
     // Удар: вибір і натиск заздалегідь (набір сили), відпуск — у розрахований момент.
-    plan.choice ??= this.chooseShot(plan.contact);
+    plan.choice ??= this.chooseShot(plan.contact, this.incomingSpeed(plan.hitAt));
     const c = plan.choice;
     const chargeTime = Math.max(0.08, c.power * SWING.chargeFull);
-    if (!this.holding && !me.swing && left <= chargeTime + 0.04) {
+    // Заряд прив'язує до місця: заряджати, лише коли вже під воланом; запізнився — слабший удар.
+    const set = dist < 0.45 || left <= 0.14;
+    if (!this.holding && !me.swing && left <= chargeTime + 0.04 && set) {
       this.holding = c.family;
       input.shotPressed = c.family;
     }
@@ -366,7 +368,20 @@ export class AiPlayer implements Controller {
   }
 
   /** Тактичний вибір удару за висотою/зоною контакту і позицією суперника. */
-  private chooseShot(contact: Vec3): ShotChoice {
+  /** Швидкість волана в момент t за прогнозом польоту, м/с. */
+  private incomingSpeed(t: number): number {
+    const path = this.world.futurePath();
+    for (let k = 1; k < path.length; k++) {
+      if (path[k].t < t) continue;
+      const a = path[k - 1];
+      const b = path[k];
+      const dt = b.t - a.t;
+      return dt > 0 ? Math.hypot(b.pos.x - a.pos.x, b.pos.y - a.pos.y, b.pos.z - a.pos.z) / dt : 0;
+    }
+    return 0;
+  }
+
+  private chooseShot(contact: Vec3, incoming = 0): ShotChoice {
     const L = this.level;
     const opp = this.opp.pos;
     const oppDepth = Math.abs(opp.y);
@@ -403,6 +418,9 @@ export class AiPlayer implements Controller {
       if (zone === 'front') opts = oppDeep ? [['soft', 0.7], ['high', 0.3]] : oppFront ? [['high', 0.8], ['soft', 0.2]] : [['soft', 0.5], ['high', 0.5]];
       else opts = [['high', 0.75], ['soft', 0.25]];
     }
+    // Під тиском (смеш, kill) тактичний AI гасить швидкість блоком.
+    const pressure = incomingPressure(incoming);
+    if (pressure > 0.3 && !(stroke === 'overhead' && zone === 'front')) opts.push(['soft', 1.6 * pressure]);
     if (!tactical) opts = opts.map(([f]) => [f, 1] as Opt);
     const sum = opts.reduce((a, [, w]) => a + w, 0);
     let x = r() * sum;

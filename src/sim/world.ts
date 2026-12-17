@@ -8,6 +8,8 @@ import {
   ShotType,
   TimingGrade,
   contactQuality,
+  incomingPressure,
+  pressureFactor,
   gradeTiming,
   planShot,
   positionError,
@@ -46,6 +48,8 @@ export interface ContactEvent {
   timingError: number | null;
   positionError: number;
   balance: number;
+  /** 0..1 — тиск від швидкості волана, що прилетів (смеш — близько 1). */
+  pressure: number;
   power: number;
   speed: number;
   contact: Vec3;
@@ -413,7 +417,9 @@ export class World {
     const timingError = serving ? 0 : ideal === null ? null : this.time - ideal;
     const tg = timingError === null ? { grade: 'none' as const, factor: 0.7 } : gradeTiming(timingError);
     const posErr = serving ? 0 : positionError(p.side, p.pos, p.z, contact);
-    const quality = contactQuality(tg.factor, posErr, p.balance);
+    const v = this.shuttle.vel;
+    const pressure = serving ? 0 : incomingPressure(Math.hypot(v.x, v.y, v.z));
+    const quality = contactQuality(tg.factor, posErr, p.balance, pressureFactor(pressure, sw.family));
 
     const ctx: ContactContext = {
       side: p.side,
@@ -448,6 +454,7 @@ export class World {
       timingError,
       positionError: posErr,
       balance: p.balance,
+      pressure,
       power: sw.power,
       speed: sol.speed,
       contact,
