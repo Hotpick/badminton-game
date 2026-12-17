@@ -509,7 +509,8 @@ export class AiPlayer implements Controller {
     // Кара за позицію: суперник попереду своєї бази — плаский за спину (атакуючий кліар чи ліфт, драйв).
     // Не з-над сітки (там добивання) і не з висоти push біля сітки.
     const flatGoesDeep = !(zone === 'front' && (stroke === 'overhead' ? aboveNet : contact.z >= ATTACK_LIFT.belowZ));
-    if (out > 0 && flatGoesDeep) opts.push(['flat', 1.2 * L.punish * out]);
+    // Лише в тактичному виборі: у випадковому всі опції важать однаково, і доданий удар не залежав би від `punish`.
+    if (tactical && out > 0 && flatGoesDeep) opts.push(['flat', 1.2 * L.punish * out]);
     // Під тиском (смеш, kill): блок — надійно; контрдрайв (плаский) — ризик, що окупається лише при Perfect,
     // тож його частіше обирає точніший і агресивніший AI; лифт уже є серед базових варіантів.
     const pressure = incomingPressure(incoming);

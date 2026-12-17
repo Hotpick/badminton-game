@@ -299,7 +299,8 @@ Each one has a test whose name carries its id, unless marked `(manual)`.
 - **S001-I12** The AI judges position from where the opponent will be: 0 on or behind their base, 1 at
   the net, and an opponent already running back counts as less out of position.
 - **S001-I13** Stronger AI levels punish position more and return to their base more strictly
-  (`punish` grows, `returnDelay` and `returnError` shrink from Easy to Hard).
+  (`punish` grows, `returnDelay` and `returnError` shrink from Easy to Hard), and an opponent out of
+  position changes the shot of a weaker level less.
 - **S001-I14** An opponent out of position draws deep Flat shots from the AI, but the punishment
   never replaces a kill above the net in the front zone, nor a push from push height at the net.
 - **S001-I15** Only Hard plays against the run.
@@ -318,3 +319,6 @@ Each one has a test whose name carries its id, unless marked `(manual)`.
   above the net or from push height, return discipline). Invariants I14–I15 added.
 - 2026-12-17 — User's decision: the wait under a high clear stays about 1 s (§5 target was 0.3–0.5 s).
   The high clear buys time; lateness comes from attacking clears and lifts (E3).
+- 2026-12-17 — Fix: punishing position is added only in the AI's tactical choice. In the random choice
+  every option weighs the same, so Easy punished as often as Hard (+23% Flat at the net with the
+  opponent 0.6 m in front of the base). I13 now also has a behaviour test. Balance 321 / 380 / 324.

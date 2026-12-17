@@ -276,7 +276,8 @@ The AI is just another controller. It "presses" the same buttons as a person and
    speed) is compared with their base. At the net (< 2.4 m) or 1.2 m in front of the base this is 1,
    and from 0.4 m it starts to rise. It adds a Flat option of weight `1.2·punish·out`: an attacking
    clear, attacking lift or drive, aimed as deep as possible. It is not added above the net in front or
-   from push height. **Against the run:** with probability `wrongFoot`, if the opponent runs sideways
+   from push height, and only in the tactical choice (with probability `tactics`): in the random choice all
+   options weigh the same, so an added option would not depend on `punish`. **Against the run:** with probability `wrongFoot`, if the opponent runs sideways
    faster than 1 m/s, the AI aims at the opposite corner.
    **Smash tell:** the AI shows its real aim (`aimIntent`); with deception (its `deception` chance)
    the smash shows the other side. As a defender, once the opponent's tell appears it shifts its
@@ -390,4 +391,5 @@ These describe the current numbers, not the design intent.
 - **AI punishes position (E3).** Per 80 rallies Medium now plays about 130 attacking clears and lifts,
   Hard about 110, and 40–46% of the replies to them are late. Against an attacking lift while standing
   in front, Hard is late on 69% and rushed on 50%. Level balance over 400 rallies: Medium beats Easy
-  324, Hard beats Easy 377, Hard beats Medium 327 (301 / 366 / 298 after E2).
+  324, Hard beats Easy 377, Hard beats Medium 327 (301 / 366 / 298 after E2). After the fix that keeps
+  punishing to the tactical choice (Easy had punished as often as Hard): 321 / 380 / 324.

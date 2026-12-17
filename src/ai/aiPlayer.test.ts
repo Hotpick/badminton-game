@@ -123,3 +123,33 @@ describe('AI punishes position: where it may and may not (docs/specs/S001-court-
     expect(AI_LEVELS.hard.wrongFoot).toBeGreaterThan(0);
   });
 });
+
+describe('AI punishes position by level (docs/specs/S001-court-positioning.md §3.5)', () => {
+  type Choose = { chooseShot(contact: { x: number; y: number; z: number }, incoming?: number, lead?: number): { family: string } };
+  /** Наскільки частіше AI грає пласко за спину, коли суперник (P1) біля сітки, ніж коли він на базі. */
+  const punishLift = (level: AiLevelId, contact: { x: number; y: number; z: number }) => {
+    const share = (oppY: number) => {
+      let n = 0;
+      for (let s = 1; s <= 600; s++) {
+        const w = new World();
+        const opp = w.playerOf(1);
+        opp.pos = { x: 0, y: oppY };
+        opp.vel = { x: 0, y: 0 };
+        opp.base = { x: 0, y: 3.6 };
+        const ai = new AiPlayer(w, -1, AI_LEVELS[level], seeded(s)) as unknown as Choose;
+        if (ai.chooseShot(contact, 0).family === 'flat') n++;
+      }
+      return n / 600;
+    };
+    return share(1.0) - share(3.6);
+  };
+
+  it('S001-I13: the weaker the level, the less an opponent out of position changes its shot', () => {
+    for (const contact of [{ x: 0, y: -1.0, z: 0.6 }, { x: 0, y: -5.5, z: 2.6 }]) {
+      const [easy, medium, hard] = (['easy', 'medium', 'hard'] as AiLevelId[]).map((l) => punishLift(l, contact));
+      expect(easy).toBeLessThan(medium);
+      expect(medium).toBeLessThan(hard);
+      expect(easy).toBeLessThan(0.1);
+    }
+  });
+});
