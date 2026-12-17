@@ -108,6 +108,14 @@ interface LabSpec {
   /** Ціль на половині суперника: глибина від сітки. */
   targetDepth: [number, number];
   serve?: boolean;
+  /** Бік удару, незалежно від вибору в лабораторії (бекхенд із задньої лінії). */
+  hand?: Exclude<LabHand, 'auto'>;
+  /** Точка удару вбік: |x| у цих межах; знак — `side` або випадковий. */
+  across?: [number, number];
+  /** −1 — ліворуч від гравця P1 (бекхенд), +1 — праворуч. */
+  side?: -1 | 1;
+  /** Напрямок удару: по діагоналі (крос) або вздовж лінії. */
+  dir?: 'cross' | 'straight';
 }
 
 const OVERHEAD_FEED: Pick<LabSpec, 'robotDepth' | 'robotZ' | 'feed'> = { robotDepth: [1.0, 2.2], robotZ: 0.55, feed: { kind: 'apex', range: [5, 8] } };
@@ -141,6 +149,60 @@ export const LAB_SPECS: Record<string, LabSpec> = {
   'serve-high': {
     shot: 'serve-high', family: 'high', charge: 0.45, final: 'none', depth: [0, 0], height: [0, 0],
     robotDepth: [0, 0], robotZ: 0, feed: { kind: 'apex', range: [0, 0] }, targetDepth: [6.0, 6.5], serve: true,
+  },
+  // Крос-дроп, slice і reverse slice — із бокових зон, щоб було видно напрямок.
+  'drop-cross': {
+    shot: 'drop', family: 'soft', charge: 0.2, final: 'none', depth: [4.6, 6.0], height: [2.3, 2.55], ...OVERHEAD_FEED,
+    targetDepth: [0.8, 1.8], across: [0.9, 2.0], dir: 'cross',
+  },
+  'slice-drop': {
+    shot: 'slice-drop', family: 'soft', charge: 0.3, final: 'none', depth: [4.6, 6.0], height: [2.3, 2.55], ...OVERHEAD_FEED,
+    targetDepth: [1.3, 2.3], across: [0.9, 2.0], dir: 'cross',
+  },
+  'reverse-slice': {
+    shot: 'reverse-slice', family: 'soft', charge: 0.3, final: 'none', depth: [4.6, 6.0], height: [2.3, 2.55], ...OVERHEAD_FEED,
+    targetDepth: [1.3, 2.3], across: [0.9, 2.0], dir: 'straight',
+  },
+  'smash-half': { shot: 'smash-half', family: 'power', charge: 0.25, final: 'none', depth: [3.8, 5.4], height: [2.35, 2.55], ...OVERHEAD_FEED, targetDepth: [4.6, 5.6] },
+  'smash-stick': { shot: 'smash-stick', family: 'power', charge: 0.1, final: 'none', depth: [3.6, 4.8], height: [2.3, 2.5], ...OVERHEAD_FEED, targetDepth: [4.6, 5.4] },
+  // Бекхенд із заднього лівого кута: спиною до сітки (trueBackhand).
+  'bh-clear': {
+    shot: 'clear', family: 'high', charge: 0.4, final: 'none', depth: [4.9, 6.0], height: [2.25, 2.45], ...OVERHEAD_FEED,
+    targetDepth: [5.0, 6.2], hand: 'bh', across: [0.8, 2.0], side: -1,
+  },
+  'bh-drop': {
+    shot: 'drop', family: 'soft', charge: 0.2, final: 'none', depth: [4.9, 6.0], height: [2.25, 2.45], ...OVERHEAD_FEED,
+    targetDepth: [0.8, 1.8], hand: 'bh', across: [0.8, 2.0], side: -1,
+  },
+  push: {
+    shot: 'push', family: 'flat', charge: 0.15, final: 'none', depth: [1.6, 2.2], height: [1.0, 1.4],
+    robotDepth: [1.2, 2.0], robotZ: 1.0, feed: { kind: 'speed', range: [9, 13] }, targetDepth: [2.4, 3.6],
+  },
+  // Блок: робот смешить, гравець підставляє ракетку збоку.
+  block: {
+    shot: 'block', family: 'soft', charge: 0.1, final: 'none', depth: [3.2, 4.0], height: [0.8, 1.2],
+    robotDepth: [3.8, 4.8], robotZ: 2.6, feed: { kind: 'speed', range: [24, 32] }, targetDepth: [0.6, 1.5], across: [0.3, 1.2],
+  },
+  'cross-net': {
+    shot: 'cross-net', family: 'soft', charge: 0.12, final: 'lunge', depth: [0.7, 1.3], height: [0.6, 1.1],
+    robotDepth: [0.9, 1.5], robotZ: 0.8, feed: { kind: 'speed', range: [6, 9] }, targetDepth: [0.4, 1.0], across: [0.8, 2.0], dir: 'cross',
+  },
+  // Kill: робот лишив волан над сіткою.
+  'net-kill': {
+    shot: 'net-kill', family: 'power', charge: 0.3, final: 'none', depth: [0.7, 1.0], height: [2.05, 2.3],
+    robotDepth: [1.0, 1.8], robotZ: 0.5, feed: { kind: 'apex', range: [2.6, 3.2] }, targetDepth: [3.0, 4.2],
+  },
+  'lift-att': {
+    shot: 'lift-att', family: 'power', charge: 0.3, final: 'lunge', depth: [0.9, 1.7], height: [0.35, 0.7],
+    robotDepth: [4.8, 5.8], robotZ: 2.4, feed: { kind: 'speed', range: [16, 22] }, targetDepth: [5.6, 6.4],
+  },
+  'serve-flick': {
+    shot: 'serve-flick', family: 'power', charge: 0.3, final: 'none', depth: [0, 0], height: [0, 0],
+    robotDepth: [0, 0], robotZ: 0, feed: { kind: 'apex', range: [0, 0] }, targetDepth: [5.8, 6.4], serve: true,
+  },
+  'serve-drive': {
+    shot: 'serve-drive', family: 'flat', charge: 0.25, final: 'none', depth: [0, 0], height: [0, 0],
+    robotDepth: [0, 0], robotZ: 0, feed: { kind: 'apex', range: [0, 0] }, targetDepth: [4.6, 5.8], serve: true,
   },
 };
 
@@ -329,9 +391,15 @@ function fitGoal(plan: Plan, desired: { x: number; y: number }): { frames: Playe
   return { frames, err };
 }
 
-function pickTarget(spec: LabSpec, r: () => number, opts: LabOptions, rightCourt: boolean): { x: number; y: number } {
+function pickTarget(spec: LabSpec, r: () => number, opts: LabOptions, rightCourt: boolean, contactX: number): { x: number; y: number } {
   if (opts.target) return opts.target;
   const depth = lerpR(r, spec.targetDepth);
+  if (spec.dir) {
+    // Крос — на протилежний бік від точки удару, по лінії — на той самий.
+    const from = Math.abs(contactX) > 0.3 ? Math.sign(contactX) : 1;
+    const sign = spec.dir === 'cross' ? -from : from;
+    return { x: sign * lerpR(r, [1.0, COURT.singlesHalfWidth - 0.35]), y: -depth };
+  }
   if (spec.serve) {
     // Подача з правого поля — по діагоналі в праве поле суперника (x < 0 для P2).
     const sign = rightCourt ? -1 : 1;
@@ -342,14 +410,26 @@ function pickTarget(spec: LabSpec, r: () => number, opts: LabOptions, rightCourt
   return { x: across, y: -depth };
 }
 
+/** Бік удару з урахуванням сценарію, що його фіксує (бекхенд із задньої лінії). */
+export function labHandFor(opts: Pick<LabOptions, 'preset' | 'hand'>): LabHand {
+  return LAB_SPECS[opts.preset.id].hand ?? opts.hand;
+}
+
+function contactX(spec: LabSpec, r: () => number): number {
+  if (!spec.across) return (r() * 2 - 1) * (COURT.singlesHalfWidth - 0.5);
+  const sign = spec.side ?? (r() < 0.5 ? -1 : 1);
+  return sign * lerpR(r, spec.across);
+}
+
 /** Згенерувати розіграш. Детермінований для однакових `opts`. */
 export function buildLabRally(opts: LabOptions): LabRally {
   const spec = LAB_SPECS[opts.preset.id];
   const r = labRandom(opts.seed * 7919 + 17);
-  const forehand = opts.hand === 'fh' ? true : opts.hand === 'bh' || opts.hand === 'rth' ? false : r() < 0.5;
+  const hand = labHandFor(opts);
+  const forehand = hand === 'fh' ? true : hand === 'bh' || hand === 'rth' ? false : r() < 0.5;
   // В «авто» бекхенд над головою чергується: непарний seed — справжній бекхенд, парний — через голову.
   // Лише з землі над головою в задній зоні (від 4.6 м); інакше — через голову.
-  const backhandWanted = !forehand && (opts.hand === 'bh' || (opts.hand === 'auto' && opts.seed % 2 === 1));
+  const backhandWanted = !forehand && (hand === 'bh' || (hand === 'auto' && opts.seed % 2 === 1));
   let feedSlowed = false;
 
   let plan: Plan;
@@ -372,7 +452,7 @@ export function buildLabRally(opts: LabOptions): LabRally {
     fit = { frames: runPlayer(plan, contactStep), err: 0 };
   } else {
     const hz = lerpR(r, spec.height);
-    const cxy = opts.contact ?? { x: (r() * 2 - 1) * (COURT.singlesHalfWidth - 0.5), y: SIDE * lerpR(r, spec.depth) };
+    const cxy = opts.contact ?? { x: contactX(spec, r), y: SIDE * lerpR(r, spec.depth) };
     const contactAim = v3(cxy.x, cxy.y, hz);
     trueBackhand = backhandWanted && spec.final === 'none' && hz >= 2.0 && Math.abs(cxy.y) >= 4.6;
     robot = v3((r() * 2 - 1) * 1.5, -SIDE * lerpR(r, spec.robotDepth), spec.robotZ);
@@ -424,11 +504,11 @@ export function buildLabRally(opts: LabOptions): LabRally {
   const atContact = fit.frames[contactStep];
 
   // Вихідний удар.
-  let target = pickTarget(spec, r, opts, rightCourt);
+  let target = pickTarget(spec, r, opts, rightCourt, contact.x);
   if (opts.scenario === 'body') target = { x: 0, y: -SIDE * PLAYER.baseDepth - 1.0 };
   let out = solveShot(contact, target, opts.preset.solve);
   for (let i = 0; i < 6 && !opts.target && opts.scenario !== 'body' && (!out || out.error > 0.3); i++) {
-    target = pickTarget(spec, r, opts, rightCourt);
+    target = pickTarget(spec, r, opts, rightCourt, contact.x);
     out = solveShot(contact, target, opts.preset.solve);
   }
   if (!out) throw new Error(`lab: no outgoing solution for ${opts.preset.id}`);

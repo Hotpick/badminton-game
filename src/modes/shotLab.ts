@@ -1,6 +1,6 @@
 import { Container, Graphics } from 'pixi.js';
 import { SIM_DT, inSinglesCourt } from '../sim/constants';
-import { SHOT_PRESETS, ShotPreset } from '../sim/shotPresets';
+import { SHOT_GROUPS, SHOT_PRESETS, ShotPreset } from '../sim/shotPresets';
 import { ShuttleState, createShuttle, launchShuttle, stepShuttle } from '../sim/shuttle';
 import { FlightPrediction, LaunchSolution, predictFlight, solveShot } from '../sim/trajectory';
 import { Vec3, lerp, v3 } from '../sim/vec3';
@@ -9,7 +9,7 @@ import { ShuttleView } from '../render/shuttleView';
 import { COLORS, groundCircle, toScreen } from '../render/view';
 import { lookAhead } from '../render/cameraRig';
 import { Mode, TouchAction, fmt } from './mode';
-import { type LabHand, type LabRally, type LabScenario, buildLabRally } from './labRally';
+import { type LabHand, type LabRally, type LabScenario, buildLabRally, labHandFor } from './labRally';
 import { ARM_AND_RACKET, LabPlayback, shoulderToContact } from './labPlayback';
 import { SHOT_NAMES } from '../sim/shots';
 import { toast } from '../ui/toast';
@@ -111,7 +111,7 @@ export class ShotLab implements Mode {
 
   selectPreset(p: ShotPreset): void {
     this.preset = p;
-    this.from = v3(0, p.fromDepth, p.contactZ);
+    this.from = v3(p.fromX ?? 0, p.fromDepth, p.contactZ);
     this.target = { x: p.targetX, y: -p.targetDepth };
     this.recompute();
   }
@@ -405,7 +405,7 @@ export class ShotLab implements Mode {
 
   onKey(e: KeyboardEvent): boolean {
     if (this.playerKey(e)) return true;
-    const preset = SHOT_PRESETS.find((p) => p.key === e.key);
+    const preset = SHOT_PRESETS.find((p) => p.key === e.key.toLowerCase());
     if (preset) {
       this.selectPreset(preset);
       this.launch();
@@ -448,7 +448,7 @@ export class ShotLab implements Mode {
         ${btn('frame', '⏭ кадр <kbd>C</kbd>')}
         ${btn('speed', `${this.labSpeed}× <kbd>Z</kbd>`, this.labSpeed < 1)}
         ${btn('stop', `автостоп у контакті: ${on(this.labAutoStop)} <kbd>A</kbd>`, this.labAutoStop)}
-        ${btn('hand', `бік: ${HAND_LABEL[this.hand]} <kbd>F</kbd>`, this.hand !== 'auto')}
+        ${btn('hand', `бік: ${HAND_LABEL[labHandFor({ preset: this.preset, hand: this.hand })]}${labHandFor({ preset: this.preset, hand: this.hand }) !== this.hand ? ' (удар)' : ''} <kbd>F</kbd>`, this.hand !== 'auto')}
         ${btn('scenario', `сценарій: ${this.scenario === 'body' ? 'удар у тіло AI' : 'удар'} <kbd>B</kbd>`, this.scenario === 'body')}
         ${btn('unlock', `🎲 скинути фіксації <kbd>U</kbd>`, !!(this.fixedContact || this.fixedTarget))}
         ${btn('player', `гравець: ${on(this.playerOn)} <kbd>G</kbd>`, this.playerOn)}
@@ -491,7 +491,7 @@ export class ShotLab implements Mode {
       </dl>
       <h2>Керування</h2>
       <ul class="keys">
-        <li><kbd>1</kbd>…<kbd>-</kbd> вибрати удар і запустити</li>
+        <li><kbd>1</kbd>…<kbd>=</kbd>, літери біля ударів — вибрати удар і запустити</li>
         <li><kbd>Space</kbd> повторити удар</li>
         <li>ЛКМ / тягнути — ціль</li>
         <li>Shift+ЛКМ або ПКМ — точка удару</li>
@@ -503,18 +503,21 @@ export class ShotLab implements Mode {
   private shotsHtml(): string {
     return `
       <h2>Удари</h2>
+      ${SHOT_GROUPS.map(
+        (g) => `<h3 class="shot-group">${g}</h3>
       <div class="shots">
-        ${SHOT_PRESETS.map(
-          (p) => `<button data-id="${p.id}" class="${p.id === this.preset.id ? 'active' : ''}"><kbd>${p.key}</kbd>${p.name}</button>`,
-        ).join('')}
-      </div>`;
+        ${SHOT_PRESETS.filter((p) => p.group === g)
+          .map((p) => `<button data-id="${p.id}" class="${p.id === this.preset.id ? 'active' : ''}"><kbd>${p.key.toUpperCase()}</kbd>${p.name}</button>`)
+          .join('')}
+      </div>`,
+      ).join('')}`;
   }
 
   private playerKeysHtml(): string {
     return `
       <h2>Керування</h2>
       <ul class="keys">
-        <li><kbd>1</kbd>…<kbd>-</kbd> вибрати удар і розіграти</li>
+        <li><kbd>1</kbd>…<kbd>=</kbd>, літери біля ударів — вибрати удар і розіграти</li>
         <li>ЛКМ на половині суперника — зафіксувати ціль</li>
         <li>Shift+ЛКМ або ПКМ на своїй половині — зафіксувати точку удару</li>
         <li><kbd>X</kbd> пауза · <kbd>C</kbd> кадр уперед · <kbd>Z</kbd> швидкість</li>

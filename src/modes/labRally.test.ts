@@ -2,15 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { PLAYER } from '../sim/player';
 import { SHOT_PRESETS } from '../sim/shotPresets';
 import { SWING } from '../sim/swing';
-import { type LabHand, buildLabRally } from './labRally';
+import { LAB_SPECS, type LabHand, buildLabRally, labHandFor } from './labRally';
 import { ARM_AND_RACKET, shoulderToContact } from './labPlayback';
 
 const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
 
 describe.each(SHOT_PRESETS.map((p) => [p.id, p] as const))('lab rally: %s', (_, preset) => {
   it.each(SEEDS)('seed %i: player arrives, swings into the contact frame and recovers', (seed) => {
-    const hand: LabHand = (['auto', 'fh', 'rth', 'bh'] as const)[seed % 4];
-    const r = buildLabRally({ seed, preset, hand, contact: null, target: null, scenario: 'shot' });
+    const picked: LabHand = (['auto', 'fh', 'rth', 'bh'] as const)[seed % 4];
+    const r = buildLabRally({ seed, preset, hand: picked, contact: null, target: null, scenario: 'shot' });
+    const hand = labHandFor({ preset, hand: picked });
+    const spec = LAB_SPECS[preset.id];
     const at = r.frames[r.contactStep];
     const where = `${preset.id} seed ${seed}`;
 
@@ -33,14 +35,17 @@ describe.each(SHOT_PRESETS.map((p) => [p.id, p] as const))('lab rally: %s', (_, 
     const top = Math.max(PLAYER.speedForward, PLAYER.speedSide, PLAYER.speedBack) + 1e-6;
     for (const f of r.frames) if (f.p1.mode === 'ground') expect(Math.hypot(f.p1.vel.x, f.p1.vel.y), where).toBeLessThanOrEqual(top);
     if (preset.id === 'smash-jump') expect(at.p1.mode, where).toBe('jump');
-    if (preset.id === 'lift' || preset.id === 'net') expect(at.p1.mode, where).toBe('lunge');
+    if (spec.final === 'lunge') expect(at.p1.mode, where).toBe('lunge');
+    // Бекхенд із задньої лінії — справжній, спиною до сітки; крос і по лінії — у свій бік.
+    if (spec.hand === 'bh') expect(r.trueBackhand, where).toBe(true);
+    if (spec.dir) expect(Math.sign(r.target.x), where).toBe(Math.sign(r.contact.x) * (spec.dir === 'cross' ? -1 : 1));
 
     // Після удару — назад до бази (подача — стоїть на місці).
     const end = r.frames[r.frames.length - 1].p1;
     if (!preset.id.startsWith('serve')) expect(Math.hypot(end.pos.x, end.pos.y - PLAYER.baseDepth), where).toBeLessThan(0.5);
 
     // Детермінований: той самий seed — той самий розіграш.
-    const again = buildLabRally({ seed, preset, hand, contact: null, target: null, scenario: 'shot' });
+    const again = buildLabRally({ seed, preset, hand: picked, contact: null, target: null, scenario: 'shot' });
     expect(again.contact, where).toEqual(r.contact);
     expect(again.frames.length, where).toBe(r.frames.length);
   });

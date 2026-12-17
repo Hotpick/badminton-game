@@ -7,7 +7,7 @@ import { v3 } from './vec3';
 describe('shot presets', () => {
   for (const p of SHOT_PRESETS) {
     it(`${p.name}: lands on target, in court, over the net`, () => {
-      const from = v3(0, p.fromDepth, p.contactZ);
+      const from = v3(p.fromX ?? 0, p.fromDepth, p.contactZ);
       const target = { x: p.targetX, y: -p.targetDepth };
       const sol = solveShot(from, target, p.solve)!;
       expect(sol).not.toBeNull();
