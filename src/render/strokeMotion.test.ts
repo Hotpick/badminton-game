@@ -35,6 +35,13 @@ describe('stroke timing', () => {
     const shaft = (i: number) => sub(f[i].pose.racketHead, f[i].pose.handR);
     for (let i = CONTACT - 6; i <= CONTACT; i++) expect(degrees(shaft(i - 1), shaft(i)), `frame ${i}`).toBeLessThan(60);
   });
+
+  it('net shot: a short follow-through with the racket kept up, no swing after the touch', () => {
+    // Was 11–14 m/s: the racket dropped to horizontal after contact and swung back up into the stance.
+    const f = clip('net-shot');
+    for (let i = CONTACT + 1; i < f.length; i++) expect(rimSpeed('net-shot', i), `frame ${i}`).toBeLessThan(6);
+    for (let i = CONTACT; i < f.length; i++) expect(f[i].pose.racketHead.z, `frame ${i}`).toBeGreaterThan(f[i].pose.handR.z);
+  });
 });
 
 describe('footwork', () => {
