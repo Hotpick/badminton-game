@@ -165,6 +165,7 @@ export class AthletePose {
   private nextStep = 1;
   private sinceStep = 0;
   private launch: Vec3 | null = null;
+  private jumpSmash = 0;
   private lungeStart = -1;
   private braking = 0;
   private sink = 0;
@@ -343,6 +344,12 @@ export class AthletePose {
     // удару, але залишаються в межах одного повороту й не стрибають між кадрами.
     const rotate = (previous: number, goal: number, rate: number) => reset ? goal :
       previous + clamp(goal - previous, -rate * dt, rate * dt);
+    const preparingJumpSmash = shot === 'smash-jump' && (sw !== null || hit !== null);
+    const jumpSmash = this.jumpSmash = p.mode === 'jump' ? rotate(this.jumpSmash, Number(preparingJumpSmash), 9) : 0;
+    // Починаємо розгинати ноги після удару, а при промаху — до кінця польоту.
+    const beforeLanding = 1 - smooth(0.52, 0.94, jump);
+    const afterContact = hit ? smooth(0.025, 0.23, hit.age) : 0;
+    const tuckHeels = smooth(0.12, 0.43, jump) * Math.min(beforeLanding, 1 - afterContact);
     const hipYaw = this.pelvis = rotate(this.pelvis, hipsGoal, 11.5);
     const chestYaw = this.chest = rotate(this.chest, clamp(chestGoal, hipYaw - 0.55, hipYaw + 0.55), 15);
     const hipAxis = local(Math.cos(hipYaw) * 0.121, Math.sin(hipYaw) * 0.121, -0.018 * pump);
@@ -471,9 +478,20 @@ export class AthletePose {
       if (airborne) {
         const rise = smooth(0, p.mode === 'jump' ? 0.16 : 0.125, mt);
         const start = add(f.start, sub(base, this.launch ?? base));
-        const tuck = add(home(s), local(0, -s * 0.34 * scissors, air * (0.19 - s * 0.065)));
-        const forward = smooth(0.55, 1, p.mode === 'jump' ? jump : split) * 0.052;
-        point = lerp(start, add(tuck, velocity, forward), rise);
+        const flightFoot = add(home(s), local(0, -s * 0.34 * scissors, air * (0.19 - s * 0.065)));
+        if (jumpSmash > 0) {
+          // Ціль відносно таза: гомілки йдуть назад, а права й ліва стопи трохи рознесені.
+          const raisedHeel = add(add(socket, face, -0.51 + s * 0.025), across, s * 0.045);
+          raisedHeel.z -= 0.48 + s * 0.025;
+          const landingFoot = lerp(home(s), add(base, across, s * 0.165), 0.3);
+          const smashFoot = lerp(landingFoot, raisedHeel, tuckHeels);
+          point = lerp(flightFoot, smashFoot, jumpSmash);
+          yaw += (-stanceYaw - yaw) * tuckHeels * jumpSmash;
+        } else {
+          point = flightFoot;
+        }
+        const ahead = smooth(0.55, 1, p.mode === 'jump' ? jump : split) * 0.052;
+        point = lerp(start, add(point, velocity, ahead), rise);
         swinging = point.z > 1e-6;
       } else if (kicking) {
         const target = add(home(s), local(0, s * 0.12));

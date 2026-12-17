@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { emptyInput } from '../input/types';
 import { createPlayer, stepPlayer } from '../sim/player';
 import { SHOT_NAMES, type ShotType } from '../sim/shots';
-import { newSwing } from '../sim/swing';
-import { v3 } from '../sim/vec3';
+import { newSwing, stepSwing } from '../sim/swing';
+import { v3, type Vec3 } from '../sim/vec3';
 import { AthletePose } from './athletePose';
 
 describe.each([1, -1] as const)('athlete on side %i', side => {
@@ -152,6 +152,52 @@ describe.each([1, -1] as const)('footwork on side %i', side => {
       if (i === 0) squareHead = pose.racketHead.z;
     }
     expect(squareHead).toBeLessThan(1.75);
+  });
+});
+
+describe.each([1, -1] as const)('jump smash on side %i', side => {
+  it.each([true, false])('tucks both heels and extends for landing (contact: %s)', contacted => {
+    const p = createPlayer(side);
+    const model = new AthletePose();
+    const input = emptyInput();
+    const point = v3(side * 0.47, p.pos.y - side * 0.55, 2.8);
+    let previousFeet: Vec3[] = [];
+    for (let tick = 0; tick <= 88; tick++) {
+      input.explosivePressed = tick === 16;
+      input.shotPressed = tick === 8 ? 'power' : null;
+      input.shot.power = tick >= 8 && tick < 42;
+      stepPlayer(p, input, { autoReturn: false });
+      p.swing = stepSwing(p.swing, input, p.time).swing;
+      if (p.swing) {
+        p.swing.stroke = 'overhead';
+        p.swing.contacted = contacted && tick >= 48;
+      }
+      const hit = contacted && tick >= 48
+        ? { point, age: (tick - 48) / 120, shot: 'smash-jump' as const, forehand: true }
+        : null;
+      const pose = model.sample(p, 1, point, false, hit, null);
+      for (const [i, leg] of (['L', 'R'] as const).entries()) {
+        const foot = pose[`foot${leg}`];
+        const hip = pose[`hip${leg}`];
+        const knee = pose[`knee${leg}`];
+        if (tick === 44 || tick === 48) {
+          expect(Math.abs(knee.z - foot.z)).toBeLessThan(0.18);
+          const toe = pose[`toeDir${leg}`];
+          expect((knee.x - foot.x) * toe.x + (knee.y - foot.y) * toe.y).toBeGreaterThan(0.38);
+        }
+        if (p.mode === 'jump' || tick === 88) {
+          const previous = previousFeet[i];
+          expect(Math.hypot(foot.x - previous.x, foot.y - previous.y, foot.z - previous.z)).toBeLessThan(0.085);
+        }
+        if (tick === 88) {
+          expect(p.mode).toBe('recover');
+          expect(foot.z).toBeCloseTo(0);
+          expect(Math.hypot(foot.x - hip.x, foot.y - hip.y)).toBeLessThan(0.3);
+          expect(knee.z - foot.z).toBeGreaterThan(0.38);
+        }
+        previousFeet[i] = foot;
+      }
+    }
   });
 });
 
