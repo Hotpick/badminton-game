@@ -9,7 +9,7 @@ import { predictFlight, solveForApex } from './trajectory';
 import { World } from './world';
 
 /**
- * Court-positioning audit (see docs/court-positioning.md). Prints numbers, asserts nothing.
+ * Court-positioning audit (see docs/specs/S001-court-positioning.md). Prints numbers, asserts nothing.
  * Skipped in `npm test`; run with:
  *   POSITIONING_AUDIT=1 npx vitest run src/sim/positioning.audit.test.ts --silent=false
  */

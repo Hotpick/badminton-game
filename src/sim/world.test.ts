@@ -111,7 +111,7 @@ describe('world', () => {
     return null;
   }
 
-  it('a player who just arrived loses the full smash (readiness)', () => {
+  it('S001-I3, S001-I8: a player who just arrived loses the full smash; the contact sets the base', () => {
     const ready = smashWhenSettled(null)!;
     expect(ready.c.shot).toBe('smash');
     expect(ready.c.intended).toBe('smash');

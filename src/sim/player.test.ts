@@ -146,7 +146,7 @@ describe('assist', () => {
     expect(Math.hypot(p.pos.x, p.pos.y - PLAYER.baseDepth)).toBeLessThan(0.2);
   });
 
-  it('auto-return goes to the current base, not the fixed centre', () => {
+  it('S001-I8: auto-return goes to the current base, not the fixed centre', () => {
     const p = createPlayer(1);
     p.base = { x: -0.5, y: 2.6 };
     for (let t = 0; t < 3; t += SIM_DT) stepPlayer(p, emptyInput(), { autoReturn: true });
@@ -154,8 +154,8 @@ describe('assist', () => {
   });
 });
 
-describe('readiness and recovery after a shot (docs/court-positioning.md)', () => {
-  it('readiness builds up while standing and resets while running', () => {
+describe('readiness and recovery after a shot (docs/specs/S001-court-positioning.md)', () => {
+  it('S001-I1: readiness builds up while standing and resets while running', () => {
     const p = createPlayer(1);
     run(p, hold(0, 1), 0.5);
     expect(readiness(p)).toBe(0);
@@ -164,7 +164,7 @@ describe('readiness and recovery after a shot (docs/court-positioning.md)', () =
     expect(readiness(p)).toBe(1);
   });
 
-  it('a lunge counts as ready', () => {
+  it('S001-I2: a lunge counts as ready', () => {
     const p = createPlayer(1);
     run(p, hold(0, -1), 0.4);
     expect(readiness(p)).toBe(0);
@@ -172,7 +172,7 @@ describe('readiness and recovery after a shot (docs/court-positioning.md)', () =
     expect(readiness(p)).toBe(1);
   });
 
-  it('recovery after a shot slows the first step; a jump smash costs the most', () => {
+  it('S001-I5: recovery after a shot slows the first step; a jump smash costs the most', () => {
     const away = (shot: (p: PlayerState) => void) => {
       const p = createPlayer(1);
       shot(p);
@@ -190,7 +190,7 @@ describe('readiness and recovery after a shot (docs/court-positioning.md)', () =
     expect(p.shotRecovery).toBe(SHOT_RECOVERY.jump);
   });
 
-  it('a lunge keeps its own recovery', () => {
+  it('S001-I6: a lunge keeps its own recovery', () => {
     const p = createPlayer(1);
     startLunge(p, { x: 0, y: -1 });
     startShotRecovery(p, false);

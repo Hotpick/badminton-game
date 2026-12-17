@@ -25,7 +25,7 @@ export class PlayerView {
   private readonly fx = new Graphics();
   showReach = true;
   showPower = true;
-  /** Маркер бази (куди повертатися між ударами) — для людей, docs/court-positioning.md §3.4. */
+  /** Маркер бази (куди повертатися між ударами) — для людей, docs/specs/S001-court-positioning.md §3.4. */
   showBase = false;
 
   constructor(private readonly appearance: CharacterAppearance) {

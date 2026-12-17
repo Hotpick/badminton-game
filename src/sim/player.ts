@@ -52,7 +52,7 @@ export interface PlayerState {
 
 /**
  * Готовність до удару: хто встиг стати під волан, б'є все; хто прибіг в останню мить — слабше
- * (див. READINESS у shots.ts і docs/court-positioning.md).
+ * (див. READINESS у shots.ts і docs/specs/S001-court-positioning.md).
  */
 export const READY = {
   /** Нижче цієї швидкості гравець «стоїть», м/с. */
