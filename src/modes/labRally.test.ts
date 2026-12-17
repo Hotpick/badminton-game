@@ -56,6 +56,11 @@ it('backhand rear corner: back to the net is planned for deep overhead backhands
   for (const seed of SEEDS) {
     const r = buildLabRally({ seed, preset, hand: 'bh', contact: null, target: null, scenario: 'shot' });
     expect(r.trueBackhand, `seed ${seed}`).toBe(Math.abs(r.contact.y) >= 4.5);
+    // Справжній бекхенд — у лівому куті, і гравець ще відходить до волана від сітки.
+    if (r.trueBackhand) {
+      expect(r.contact.x, `seed ${seed}`).toBeLessThan(0);
+      expect(r.frames[r.contactStep].p1.vel.y, `seed ${seed}`).toBeGreaterThan(0.5);
+    }
     const rth = buildLabRally({ seed, preset, hand: 'rth', contact: null, target: null, scenario: 'shot' });
     expect(rth.trueBackhand).toBe(false);
   }

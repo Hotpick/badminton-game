@@ -216,6 +216,10 @@ const RELEASE_STEPS = 3;
 const SPLIT_AIR = 0.2;
 const JUMP_LEAD = 0.29;
 const LUNGE_LEAD = 0.2;
+/** На скільки далі за точку тіла в контакті біжить гравець у справжньому бекхенді, м. */
+const TRUE_BACKHAND_THROUGH = 0.8;
+/** Найвища точка контакту справжнього бекхенду на відході, м (вище корпус на ходу не дотягує). */
+const TRUE_BACKHAND_TOP = 2.32;
 
 const lerpR = (r: () => number, [a, b]: [number, number]) => a + (b - a) * r();
 
@@ -309,6 +313,13 @@ interface Plan {
   serving: boolean;
   splitAt: number | null;
   startPos: { x: number; y: number };
+  /**
+   * Пробіг за точку (м, напрям від старту до цілі): гравець набігає на волан, а не чекає на місці.
+   * Справжній бекхенд у задньому куті б'ють на відході — запізнившись.
+   */
+  through: number;
+  /** Коли рушати з бази, с (null — одразу після split-step). */
+  moveAt: number | null;
 }
 
 /** Автопілот: вхід гравця на кроці `step`. */
@@ -318,11 +329,14 @@ function autopilot(p: PlayerState, plan: Plan, step: number): PlayerInput {
   const T = plan.contactStep * SIM_DT;
   if (plan.splitAt !== null && Math.abs(t - plan.splitAt) < SIM_DT / 2) input.splitPressed = true;
   const contacted = step > plan.contactStep;
-  const moving = !plan.serving && plan.splitAt !== null && t >= plan.splitAt + SPLIT_AIR && !contacted;
+  const moving = !plan.serving && plan.splitAt !== null && t >= (plan.moveAt ?? plan.splitAt + SPLIT_AIR) && !contacted;
   const finalAt = plan.final === 'jump' ? T - JUMP_LEAD : plan.final === 'lunge' ? T - LUNGE_LEAD : Infinity;
   if (moving && t < finalAt) {
-    const dx = plan.goal.x - p.pos.x;
-    const dy = plan.goal.y - p.pos.y;
+    const ax = plan.goal.x - plan.startPos.x;
+    const ay = plan.goal.y - plan.startPos.y;
+    const an = Math.hypot(ax, ay) || 1;
+    const dx = plan.goal.x + (ax / an) * plan.through - p.pos.x;
+    const dy = plan.goal.y + (ay / an) * plan.through - p.pos.y;
     const dist = Math.hypot(dx, dy);
     if (dist > 0.02) {
       const d = { x: dx / dist, y: dy / dist };
@@ -391,6 +405,28 @@ function fitGoal(plan: Plan, desired: { x: number; y: number }): { frames: Playe
   return { frames, err };
 }
 
+/**
+ * Справжній бекхенд: гравець запізнюється — рушає з бази якомога пізніше, щоб іще встигнути.
+ * У контакті він набігає на волан назад, і модель розвертає його спиною до сітки.
+ */
+function startLate(plan: Plan, desired: { x: number; y: number }, fit: { frames: PlayerState[]; err: number }): { frames: PlayerState[]; err: number } {
+  let lo = (plan.splitAt ?? 0) + SPLIT_AIR;
+  let hi = plan.contactStep * SIM_DT - 0.3;
+  let best = { goal: { ...plan.goal }, moveAt: plan.moveAt, fit };
+  for (let i = 0; i < 7 && hi > lo; i++) {
+    const mid = (lo + hi) / 2;
+    plan.moveAt = mid;
+    const f = fitGoal(plan, desired);
+    if (f.err < 0.03) {
+      best = { goal: { ...plan.goal }, moveAt: mid, fit: f };
+      lo = mid;
+    } else hi = mid;
+  }
+  plan.goal = best.goal;
+  plan.moveAt = best.moveAt;
+  return best.fit;
+}
+
 function pickTarget(spec: LabSpec, r: () => number, opts: LabOptions, rightCourt: boolean, contactX: number): { x: number; y: number } {
   if (opts.target) return opts.target;
   const depth = lerpR(r, spec.targetDepth);
@@ -447,14 +483,17 @@ export function buildLabRally(opts: LabOptions): LabRally {
     const contact = v3(start.x + SIDE * 0.15, start.y - SIDE * 0.35, 1.0);
     plan = {
       contactStep, contact, family: spec.family, charge: spec.charge, final: 'none', forehand: true, goal: start,
-      stroke: 'under', serving: true, splitAt: null, startPos: start,
+      stroke: 'under', serving: true, splitAt: null, startPos: start, through: 0, moveAt: null,
     };
     fit = { frames: runPlayer(plan, contactStep), err: 0 };
   } else {
     const hz = lerpR(r, spec.height);
     const cxy = opts.contact ?? { x: contactX(spec, r), y: SIDE * lerpR(r, spec.depth) };
-    const contactAim = v3(cxy.x, cxy.y, hz);
-    trueBackhand = backhandWanted && spec.final === 'none' && hz >= 2.0 && Math.abs(cxy.y) >= 4.6;
+    // Справжній бекхенд — у лівому задньому куті (ліворуч для P1 — −x): випадкову точку дзеркалимо туди.
+    if (!opts.contact && backhandWanted && hz >= 2.0 && Math.abs(cxy.y) >= 4.6) cxy.x = -SIDE * Math.abs(cxy.x);
+    trueBackhand = backhandWanted && spec.final === 'none' && hz >= 2.0 && Math.abs(cxy.y) >= 4.6 && cxy.x * SIDE < 0;
+    // Запізнився — волан уже опустився: справжній бекхенд б'ють нижче, ніж форхенд над головою.
+    const contactAim = v3(cxy.x, cxy.y, trueBackhand ? Math.min(hz, TRUE_BACKHAND_TOP) : hz);
     robot = v3((r() * 2 - 1) * 1.5, -SIDE * lerpR(r, spec.robotDepth), spec.robotZ);
     const v0 = lerpR(r, spec.feed.range);
     // Спершу випадкове значення, далі — повільніші подачі (гравець не встигає), і лише потім швидші
@@ -479,11 +518,13 @@ export function buildLabRally(opts: LabOptions): LabRally {
         contactStep, contact, family: spec.family, charge: spec.charge, final: spec.final, forehand,
         goal: desired, stroke: strokeFor(contact.z), serving: false, splitAt: FEED_AT - SPLIT_AIR,
         startPos: { x: 0, y: SIDE * PLAYER.baseDepth },
+        through: trueBackhand ? TRUE_BACKHAND_THROUGH : 0, moveAt: null,
       };
-      const ft = fitGoal(pl, desired);
+      let ft = fitGoal(pl, desired);
+      if (trueBackhand && ft.err < 0.03) ft = startLate(pl, desired, ft);
       // Устиг: тіло на місці (±12 см), а за 0.15 с до контакту вже майже прибіг.
       const early = ft.frames[Math.max(0, contactStep - Math.round(0.15 / SIM_DT))];
-      const late = pl.final === 'none' ? Math.hypot(pl.goal.x - early.pos.x, pl.goal.y - early.pos.y) : 0;
+      const late = pl.final === 'none' && pl.through === 0 ? Math.hypot(pl.goal.x - early.pos.x, pl.goal.y - early.pos.y) : 0;
       const slowed = i > 0 && i <= slower.length;
       if (!fallback || ft.err < fallback.fit.err) fallback = { feed: f, plan: pl, fit: ft, slowed };
       if (ft.err < 0.12 && late < 0.2) {

@@ -24,7 +24,8 @@ const strokes = {
   clear: { family: 'high', shot: 'clear', x: 0.42, z: 2.46 },
   smash: { family: 'power', shot: 'smash', x: 0.47, z: 2.42 },
   'jump-smash': { family: 'power', shot: 'smash-jump', x: 0.47, z: 2.8 },
-  backhand: { family: 'high', shot: 'clear', x: -0.78, z: 2.16 },
+  // Справжній бекхенд б'ють на відході в лівий задній кут: волан ліворуч і трохи попереду корпусу.
+  backhand: { family: 'high', shot: 'clear', x: -0.5, z: 2.16 },
   serve: { family: 'soft', shot: 'serve-short', x: 0.24, z: 0.97 },
   'net-shot': { family: 'soft', shot: 'net-shot', x: 0.3, z: 1.0 },
 } as const;
@@ -37,7 +38,7 @@ const lungeDirections = {
 };
 
 const start: Partial<Record<Animation, number>> = {
-  backhand: 5.2, clear: 5.0, run: 4.7, 'net-shot': 2.75, retreat: 2.6,
+  backhand: 4.5, clear: 5.0, run: 4.7, 'net-shot': 2.75, retreat: 2.6,
 };
 const releaseTick = 42;
 const impactTick = releaseTick + 6;
@@ -54,6 +55,8 @@ function steer(animation: Animation, tick: number, input: PlayerInput) {
   }
   // Deep retreat to the rear forehand corner: a long backward run that turns into crossover steps.
   if (animation === 'retreat' && tick >= 10 && tick < 110) input.move = { x: 0.45, y: 0.89 };
+  // Late to the rear backhand corner: still moving back and left as the shuttle is struck.
+  if (animation === 'backhand' && tick < impactTick + 4) input.move = { x: -0.45, y: 0.89 };
   if (animation === 'footwork') {
     // Chassé to the right, plant and change direction, cover the left side, then recover.
     if (tick >= 10 && tick < 82) input.move = { x: 1, y: 0 };
@@ -72,6 +75,8 @@ function freshPlayer(animation: Animation) {
   const player = createPlayer(1);
   player.pos.y = start[animation] ?? player.pos.y;
   player.prevPos = { ...player.pos };
+  // The backhand clip opens mid-retreat: the player is already late and moving to the corner.
+  if (animation === 'backhand') player.vel = { x: -0.9, y: 1.8 };
   return player;
 }
 
@@ -91,9 +96,10 @@ export function buildClip(animation: Animation): ClipFrame[] {
   const player = freshPlayer(animation);
   const input = emptyInput();
   const stroke = animation in strokes ? strokes[animation as keyof typeof strokes] : null;
-  const moving = animation === 'net-shot';
+  const moving = animation === 'net-shot' || animation === 'backhand';
   const at = moving ? impactBase(animation) : v3(player.pos.x, player.pos.y);
-  const impact = stroke ? v3(at.x + stroke.x, at.y - (moving ? 0.72 : 0.55), stroke.z) : null;
+  const lead = animation === 'backhand' ? 0.12 : moving ? 0.72 : 0.55;
+  const impact = stroke ? v3(at.x + stroke.x, at.y - lead, stroke.z) : null;
   const frames: ClipFrame[] = [];
 
   for (let tick = 0; tick < CLIPS[animation] * ticksPerFrame; tick++) {

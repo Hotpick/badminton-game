@@ -260,6 +260,8 @@ export class AthletePose {
   /** Де волан перетне площину гравця: зсув праворуч від корпусу (м), і вага справжнього бекхенду. */
   private cross = 0;
   private back = 0;
+  /** 0..1 — гравець відходить до волана від сітки (запізнюється); фіксується з початком замаху. */
+  private chase = 0;
   private kickFrom = -1;
   /** Атлетична стійка, поки волан у повітрі (0..1). */
   private alert = 0;
@@ -322,12 +324,21 @@ export class AthletePose {
     const waiting = this.incoming || p.swing?.phase === 'charge' || p.swing?.phase === 'swing';
     const rear = smooth(4.3, 5.1, base.y * p.side) * (p.swing?.stroke === 'under' ? 0 : 1)
       * (waiting ? 1 : 0) * (1 - smooth(-0.2, -0.75, direction.y * p.side) * moving);
-    // Справжній бекхенд у задньому куті: волан далеко ліворуч від корпусу, через голову не дістати.
-    // Вирішуємо, коли гравець прибіг або вже замахується: тоді спиною до сітки, права нога до кута.
+    // Справжній бекхенд у задньому куті: волан далеко ліворуч від корпусу, а гравець ще відходить
+    // до нього від сітки — запізнився, через голову не встигає. Тоді спиною до сітки, права нога до кута.
+    // Хто встиг стати під волан і стоїть, б'є «через голову». Відхід фіксується з початком замаху:
+    // під час замаху лише зростає, без замаху за ~0.25 с згасає.
+    const chaseNow = retreat * smooth(0.5, 1.4, motion);
+    const committed = !!(hit || p.swing);
+    if (reset) this.chase = committed ? 0 : chaseNow;
+    else if (dt > 0) {
+      if (chaseNow > this.chase) this.chase += (chaseNow - this.chase) * (1 - Math.exp(-14 * dt));
+      else if (!committed) this.chase += (chaseNow - this.chase) * (1 - Math.exp(-4 * dt));
+    }
     const backhandSide = hit ? !hit.forehand : p.swing ? !p.swing.forehand : true;
     const crossNow = hit ? (hit.point.x - base.x) * p.side : this.cross;
     const backGoal = p.mode === 'ground' && backhandSide && p.swing?.stroke !== 'under'
-      ? smooth(4.0, 4.6, base.y * p.side) * smooth(-0.38, -0.46, crossNow) * (hit || p.swing ? 1 : 1 - moving) : 0;
+      ? smooth(4.0, 4.6, base.y * p.side) * smooth(-0.38, -0.46, crossNow) * smooth(0.3, 0.7, this.chase) : 0;
     this.back += (backGoal - this.back) * (reset ? 1 : 1 - Math.exp(-10 * Math.max(0, dt)));
     const back = this.back;
     const desired = p.mode === 'ground' ? -Math.max(retreat, 0.85 * rear) * (1 - back) + 0.95 * back : 0;
