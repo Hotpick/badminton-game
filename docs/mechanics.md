@@ -154,7 +154,17 @@ adds 0.4. Contact below 0.6 m over the feet adds up to 0.35.
 **Pressure.** The incoming shuttle's speed at contact is mapped from 6.5 m/s (pressure 0) to 13.5 m/s
 (pressure 1). A clear arrives at about 6.4 m/s and a full smash at about 13. Quality drops by up to 40%,
 and the shot family absorbs part of the drop: soft 75%, flat 45%, high 20%, power 0%.
-**A block is the right answer to a smash.**
+**Defending an attack** (`DEFENCE`, `defending()`; it applies when pressure is at least 0.5, i.e.
+a smash or a net kill). Each reply has its own price:
+
+| Button | Reply | Reward | Risk |
+|---|---|---|---|
+| Soft (K) | Block to the net | absorbs 75% of the pressure, the safest reply | a loose block floats higher over the net by `0.7·(1 − q)` m, so the attacker can kill it |
+| Flat (I) | Counter-drive, from any height below the head | a flat shot at 33 m/s that lands deep (5.8–6.4 m) and pushes the attacker back | absorbs pressure only on **Perfect** (80%); otherwise just 10%. A mistimed counter tilts by `60°/s × timing error`, up to 6°: early → higher and longer (often out), late → lower |
+| High (J) | Lift | resets the rally | under pressure it lands shorter by `3·pressure·(1 − q)` m, so it often reaches mid-court for the next smash |
+| Power (L) | (no counter-smash from low) | — | absorbs nothing |
+
+The attacker carries a risk too: a smash from a poor contact aims closer to the net, by `1.5·(1 − q)` m.
 
 **Quality below 0.3 → "Frame!"**: an uncontrolled shot (large scatter, random depth).
 
@@ -181,8 +191,10 @@ towards the centre line or the side line.
 - **Direction:** sideways aim sends the shot towards that line. With no aim it goes roughly
   straight from the contact point. Slice shots force cross-court or straight.
 - **Scatter:** the target moves randomly by `spread·(1 − q)² + 0.05` (smashes get up to 0.1 more).
-- **Low quality** also lowers net clearance (up to 0.35 m, so more net errors), cuts smash speed
-  (down to 80%) and lowers the apex of high shots (down to 85%).
+- **Low quality** also asks for a lower net clearance (up to 0.35 m less), cuts smash speed
+  (down to 80%) and lowers the apex of high shots (down to 85%). The solver only accepts paths
+  that land on the target, so a lower clearance request never puts the shuttle into the net.
+  Net errors come from scatter, from the counter-drive tilt and from fixed-speed shots.
 
 | Shot | Depth from the net | Trajectory |
 |---|---|---|
@@ -222,11 +234,17 @@ The AI is just another controller. It "presses" the same buttons as a person and
 
 1. **Reaction:** for the first `reaction` seconds of each flight it doesn't move.
 2. **Reading the shot:** it plans from the true path plus a read error that shrinks as the shuttle comes
-   closer. It picks the reachable point with the best height for its aggression. If the shuttle will
-   pass through its reach anyway, it hits from where it stands.
-3. **Shot choice:** a weighted pick by stroke, zone and where the opponent stands. A deep opponent gets
-   drops and smashes; an opponent at the net gets clears and lifts. Under pressure above 0.3 it adds
-   blocks. With probability `1 − tactics` all options weigh the same. It aims away from the opponent.
+   closer. It picks the reachable point closest to its preferred height, `2.15 + 0.4·aggression` m
+   (2.27 / 2.39 / 2.55 by level), and earlier points win ties. So even Easy tries to take high balls
+   overhead, where a smash is possible. If the shuttle will pass through its reach anyway, it hits
+   from where it stands.
+3. **Shot choice:** a weighted pick by stroke, zone and where the opponent stands. Overhead in the
+   rear court, Power (a smash) weighs `0.35–0.55·aggression + 0.15`. It is the top option against a
+   deep opponent; against an opponent at the net, a clear still comes first. Overhead in mid-court,
+   Power weighs `0.6·aggression + 0.3`. Under pressure above 0.3 it adds blocks (`1.6·pressure`); from 0.5
+   on, below head height and outside the front zone, it adds counter-drives (`1.2·pressure·aggression`).
+   An accurate AI lands more of them on Perfect. With probability
+   `1 − tactics` all options weigh the same. It aims away from the opponent.
 4. **Timing:** it starts charging only when it is in place (within 0.45 of the stand point) or in the
    last 0.14 s. It releases at the ideal moment plus Gaussian noise `timingSigma`.
    It lunges (by script) when it can't run to a ball lower than 1.7 m.
@@ -280,7 +298,26 @@ These describe the current numbers, not the design intent.
   winners that land in and 15–25% are out or net (120 rallies per pairing). The most common last shots
   are net kills, blocks, net shots and lifts. Between AIs, rallies average 11–15 shots, and a few run
   past 40 shots.
-- **Smashes are rare:** per about 600 shots — Easy 1, Medium 8, Hard 18.
-  Clears, drives, net shots, pushes and lifts dominate.
+- **Smashes:** at first they were rare: per about 600 shots, Easy 1, Medium 8, Hard 18. After the
+  timing fix and the AI tuning (higher preferred contact, heavier smash weights), smashes are
+  7% / 8% / 10% of shots for Easy / Medium / Hard. A smash ends the rally with a winner 7–28% of
+  the time (the weaker the defender, the more often). Smashes almost never go out or into the net.
+- **Smash defence.** A smash takes about 0.3 s to reach the defender.
+  - *Before the defence rules:* any button returned a shuttle near the body if released within
+    about 120 ms early to 30 ms late, and every reply landed in. The choice of button didn't matter.
+  - *Now* (12 seeds, smash near the body):
+    - Block: in every time, q 0.4–0.85, lands 0.7 m from the net.
+    - Counter-drive: Perfect lands in deep every time; Good-early lands out 10–11 times out of 12;
+      later than +40 ms it is a frame or a miss.
+    - Lift: lands 3.5–4.3 m deep instead of 5.6.
+  - *AI vs AI* (120 rallies per pairing): replies to a smash are about 50% blocks, 20–40%
+    counter-drives and about 15% lifts. Within the next two shots:
+    - a block loses 1–8 times and wins 7–12 times per 35–75 blocks (loose blocks get killed by
+      stronger attackers);
+    - a counter-drive loses 1–7 times and wins 0–3 times per 14–56;
+    - a lift loses 2–5 times and never wins.
+  - A wide smash (1.5–2.3 m away) is reached only by auto-lunge. The release has to come
+    0.15–0.2 s after the smash is hit, which is faster than human reaction, and quality is only
+    0.3–0.6.
 - **Time to react** (time from one hit to the next): after a drive about 0.51 s on median
   (0.25 s at least), after a push 0.72, a short serve 0.75, a net shot 0.93, a clear 2.2, a smash about 0.33.

@@ -10,6 +10,9 @@ import {
   contactQuality,
   incomingPressure,
   pressureFactor,
+  counterTilt,
+  defending,
+  tiltLaunch,
   gradeTiming,
   planShot,
   positionError,
@@ -420,7 +423,7 @@ export class World {
     const posErr = serving ? 0 : positionError(p.side, p.pos, p.z, contact);
     const v = this.shuttle.vel;
     const pressure = serving ? 0 : incomingPressure(Math.hypot(v.x, v.y, v.z));
-    const quality = contactQuality(tg.factor, posErr, p.balance, pressureFactor(pressure, sw.family));
+    const quality = contactQuality(tg.factor, posErr, p.balance, pressureFactor(pressure, sw.family, tg.grade));
 
     const ctx: ContactContext = {
       side: p.side,
@@ -434,10 +437,13 @@ export class World {
       airborne: p.mode === 'jump',
       serving,
       quality,
+      pressure,
     };
     const shot = resolveShot(ctx);
     const plan = planShot(shot, ctx, this.rand);
     const sol = solvePlan(plan, contact, p.side);
+    // Неточний контрдрайв: ранній летить вище й довше, пізній — нижче, у сітку.
+    if (shot === 'drive' && defending(ctx)) sol.vel = tiltLaunch(sol.vel, counterTilt(timingError, tg.grade));
     this.server = null;
     this.serveInFlight = serving;
     launchShuttle(this.shuttle, contact, sol.vel);

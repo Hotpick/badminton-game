@@ -1,7 +1,7 @@
 import { Controller, PlayerInput, ShotFamily, emptyInput } from '../input/types';
 import { COURT, SIM_DT, inSinglesCourt, netHeightAt } from '../sim/constants';
 import { PlayerState, Side, inReach, maxSpeedIn } from '../sim/player';
-import { incomingPressure, positionError, strokeFor, zoneOf } from '../sim/shots';
+import { DEFENCE, incomingPressure, positionError, strokeFor, zoneOf } from '../sim/shots';
 import { SWING } from '../sim/swing';
 import type { Vec3 } from '../sim/vec3';
 import type { World } from '../sim/world';
@@ -296,7 +296,9 @@ export class AiPlayer implements Controller {
     const total = Math.max(0.2, path[path.length - 1].t - readT0);
 
     const rs = this.side; // ракетка з боку +x для P1, −x для P2
-    const prefZ = 1.6 + 0.9 * this.level.aggression; // вища точка — атакувальніший удар
+    // Вища точка — атакувальніший удар. Навіть обережний AI намагається брати високий волан над головою
+    // (≥ 2.0 м — інакше смеш неможливий), агресивний — ще вище.
+    const prefZ = 2.15 + 0.4 * this.level.aggression;
     type Cand = { score: number; contact: Vec3; t: number; stand: { x: number; y: number } };
     let best: Cand | null = null;
     let lastResort: Cand | null = null;
@@ -405,12 +407,13 @@ export class AiPlayer implements Controller {
     if (stroke === 'overhead') {
       if (zone === 'front' && aboveNet) opts = [['power', 0.8], ['soft', 0.2]];
       else if (zone === 'rear')
+        // Над головою — передусім атака: смеш чи дроп, кліар — щоб відтіснити суперника біля сітки.
         opts = oppFront
-          ? [['high', 0.7], ['soft', 0.15], ['power', 0.15 * A]]
+          ? [['high', 0.45], ['soft', 0.15], ['power', 0.35 * A + 0.15]]
           : oppDeep
-            ? [['soft', 0.55], ['power', 0.3 * A], ['high', 0.25]]
-            : [['high', 0.4], ['soft', 0.35], ['power', 0.25 * A], ['flat', 0.1]];
-      else opts = [['power', 0.55 * A + 0.1], ['soft', 0.3], ['high', 0.2]];
+            ? [['soft', 0.45], ['power', 0.55 * A + 0.15], ['high', 0.15]]
+            : [['high', 0.3], ['soft', 0.3], ['power', 0.5 * A + 0.15], ['flat', 0.1]];
+      else opts = [['power', 0.6 * A + 0.3], ['soft', 0.3], ['high', 0.15]];
     } else if (stroke === 'side') {
       if (zone === 'front') opts = aboveNet ? [['power', 0.6 * A + 0.1], ['soft', 0.4], ['flat', 0.2]] : [['soft', 0.5], ['flat', 0.3], ['high', 0.2]];
       else if (zone === 'mid') opts = [['flat', 0.4], ['soft', 0.3], ['high', 0.3]];
@@ -419,9 +422,11 @@ export class AiPlayer implements Controller {
       if (zone === 'front') opts = oppDeep ? [['soft', 0.7], ['high', 0.3]] : oppFront ? [['high', 0.8], ['soft', 0.2]] : [['soft', 0.5], ['high', 0.5]];
       else opts = [['high', 0.75], ['soft', 0.25]];
     }
-    // Під тиском (смеш, kill) тактичний AI гасить швидкість блоком.
+    // Під тиском (смеш, kill): блок — надійно; контрдрайв (плаский) — ризик, що окупається лише при Perfect,
+    // тож його частіше обирає точніший і агресивніший AI; лифт уже є серед базових варіантів.
     const pressure = incomingPressure(incoming);
     if (pressure > 0.3 && !(stroke === 'overhead' && zone === 'front')) opts.push(['soft', 1.6 * pressure]);
+    if (pressure >= DEFENCE.from && stroke !== 'overhead' && zone !== 'front') opts.push(['flat', 1.2 * pressure * A]);
     if (!tactical) opts = opts.map(([f]) => [f, 1] as Opt);
     const sum = opts.reduce((a, [, w]) => a + w, 0);
     let x = r() * sum;

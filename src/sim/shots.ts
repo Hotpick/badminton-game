@@ -78,6 +78,60 @@ export interface ContactContext {
   serving: boolean;
   /** 0..1 — якість контакту. */
   quality: number;
+  /** 0..1 — тиск удару суперника (швидкість волана, що прилетів). За замовчуванням 0. */
+  pressure?: number;
+}
+
+/**
+ * Захист від атаки (смеш, kill): кожна відповідь має свою ціну.
+ * - М'який (блок) — найнадійніший, але віддає суперникові сітку.
+ * - Плаский — контрдрайв з будь-якої висоти нижче голови: швидкий, перехоплює ініціативу,
+ *   але гасить тиск лише при Perfect — інакше сітка чи аут.
+ * - Високий (лифт) — скидає тиск, та під тиском виходить коротким: легка здобич для наступного смешу.
+ * - Сильний — тиску не гасить зовсім.
+ * А смеш із поганого контакту б'є ближче до сітки — ризик сітки для нападника.
+ */
+export const DEFENCE = {
+  /** З якого тиску удар суперника — атака, на яку відповідають у захисті. */
+  from: 0.5,
+  /** Скільки тиску гасить контрдрайв: Perfect — як блок, інакше — майже нічого. */
+  counterAbsorb: { perfect: 0.8, other: 0.1 },
+  /** Лифт/кліар під тиском коротшає на liftShort·тиск·(1 − якість), м. */
+  liftShort: 3.0,
+  /** Смеш з поганого контакту цілить ближче до сітки на smashShort·(1 − якість), м. */
+  smashShort: 1.5,
+  /** Швидкість вильоту контрдрайву, м/с (якість зменшує до 80%). */
+  counterSpeed: 33,
+  /** Неточний блок «пливе»: запас над сіткою більшає на blockFloat·(1 − якість), м — суперник добиває. */
+  blockFloat: 0.7,
+  /**
+   * Не-Perfect контрдрайв: кут вильоту зсувається на counterTilt·помилку таймінгу (град/с), до counterTiltMax.
+   * Ранній — вище й довше (аут), пізній — нижче (сітка).
+   */
+  counterTilt: 60,
+  counterTiltMax: 6,
+} as const;
+
+/** Зсув кута вильоту неточного контрдрайву (рад): додатний — вгору. Perfect — без зсуву. */
+export function counterTilt(timingError: number | null, grade: TimingGrade | 'none'): number {
+  if (timingError === null || grade === 'perfect') return 0;
+  const deg = Math.min(DEFENCE.counterTiltMax, Math.abs(timingError) * DEFENCE.counterTilt);
+  return (timingError < 0 ? deg : -deg) * (Math.PI / 180);
+}
+
+/** Повернути швидкість на кут `tilt` у вертикальній площині польоту (вгору — додатний). */
+export function tiltLaunch(vel: Vec3, tilt: number): Vec3 {
+  if (tilt === 0) return vel;
+  const h = Math.hypot(vel.x, vel.y);
+  const speed = Math.hypot(h, vel.z);
+  const a = Math.atan2(vel.z, h) + tilt;
+  const k = h > 1e-9 ? (speed * Math.cos(a)) / h : 0;
+  return { x: vel.x * k, y: vel.y * k, z: speed * Math.sin(a) };
+}
+
+/** Чи це відповідь на атаку (тиск від DEFENCE.from). */
+export function defending(ctx: Pick<ContactContext, 'pressure' | 'serving'>): boolean {
+  return !ctx.serving && (ctx.pressure ?? 0) >= DEFENCE.from;
 }
 
 /** Висота контакту → тип замаху (з урахуванням стрибка). */
@@ -119,6 +173,8 @@ export function resolveShot(ctx: ContactContext): ShotType {
     case 'flat':
       if (stroke === 'overhead') return 'clear-att';
       if (stroke === 'side') return zone === 'front' ? 'push' : 'drive';
+      // Контрдрайв: на атаку плаский удар з будь-якої висоти нижче голови — драйв, а не підйом.
+      if (zone !== 'front' && defending(ctx)) return 'drive';
       return zone === 'front' ? 'push' : 'lift-att';
     case 'soft':
       if (stroke === 'overhead') {
@@ -197,6 +253,9 @@ export interface ShotPlan {
   by: SolveBy;
 }
 
+/** Високі відповіді, що під тиском коротшають (див. DEFENCE). */
+const HIGH_REPLIES = new Set<ShotType>(['lift', 'lift-att', 'clear', 'clear-att']);
+
 export function planShot(type: ShotType, ctx: ContactContext, rand: () => number = Math.random): ShotPlan {
   const spec = SHOT_SPECS[type];
   const opp = -ctx.side; // знак y половини суперника
@@ -206,7 +265,11 @@ export function planShot(type: ShotType, ctx: ContactContext, rand: () => number
   const depthAim = -ctx.side * ctx.aim.y; // +1 — глибше (до задньої лінії суперника)
   const base = spec.depthByPower ? ctx.power : 0.5;
   const t = Math.min(1, Math.max(0, base + depthAim * 0.45));
-  const depth = lerp(spec.depth[0], spec.depth[1], t);
+  let depth = lerp(spec.depth[0], spec.depth[1], t);
+  // Лифт чи кліар під тиском — коротший; смеш з поганого контакту — ближче до сітки.
+  if (HIGH_REPLIES.has(type)) depth -= DEFENCE.liftShort * (ctx.pressure ?? 0) * (1 - ctx.quality);
+  if (type.startsWith('smash')) depth -= DEFENCE.smashShort * (1 - ctx.quality);
+  depth = Math.max(spec.depth[0] - 2, depth);
 
   // Напрямок: приціл убік; без прицілу — уздовж лінії від точки контакту.
   const w = COURT.singlesHalfWidth - 0.35;
@@ -230,9 +293,13 @@ export function planShot(type: ShotType, ctx: ContactContext, rand: () => number
   const sigma = spec.spread * (1 - q) * (1 - q) + 0.05 + (type.startsWith('smash') ? ctx.power * 0.1 : 0);
   const target = { x: aimTarget.x + gauss(rand) * sigma, y: aimTarget.y + gauss(rand) * sigma };
 
-  // Якість також псує параметр траєкторії: менший запас над сіткою, нижча швидкість.
   let by = spec.solve(ctx.power);
+  // Контрдрайв на атаку — плаский удар з фіксованою швидкістю, а не дуга над сіткою.
+  if (type === 'drive' && defending(ctx)) by = { kind: 'speed', mps: DEFENCE.counterSpeed };
   const miss = 1 - q;
+  // Блок на атаку з поганого контакту «пливе» над сіткою — суперник добиває.
+  if (type === 'block' && defending(ctx) && by.kind === 'netClearance') by = { kind: 'netClearance', m: by.m + DEFENCE.blockFloat * miss };
+  // Якість також псує параметр траєкторії: менший запас над сіткою, нижча швидкість.
   if (by.kind === 'netClearance') by = { kind: 'netClearance', m: by.m - miss * rand() * 0.35 };
   else if (by.kind === 'speed') by = { kind: 'speed', mps: by.mps * (0.8 + 0.2 * q) };
   else if (by.kind === 'apex') by = { kind: 'apex', m: Math.max(ctx.contact.z + 0.3, by.m * (0.85 + 0.15 * q)) };
@@ -313,8 +380,15 @@ export function incomingPressure(speed: number): number {
 }
 
 /** Множник якості за тиском для обраного сімейства удару. */
-export function pressureFactor(pressure: number, family: ShotFamily): number {
-  return 1 - PRESSURE.max * pressure * (1 - PRESSURE.absorb[family]);
+/**
+ * Множник якості за тиском для обраного сімейства удару. Якщо відомий таймінг і це захист
+ * (тиск від DEFENCE.from), плаский контрдрайв гасить тиск лише при Perfect.
+ */
+export function pressureFactor(pressure: number, family: ShotFamily, timing?: TimingGrade | 'none'): number {
+  let absorb: number = PRESSURE.absorb[family];
+  if (family === 'flat' && timing !== undefined && pressure >= DEFENCE.from)
+    absorb = timing === 'perfect' ? DEFENCE.counterAbsorb.perfect : DEFENCE.counterAbsorb.other;
+  return 1 - PRESSURE.max * pressure * (1 - absorb);
 }
 
 export function contactQuality(timingFactor: number, posErr: number, balance: number, pressureMul = 1): number {

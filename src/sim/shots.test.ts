@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PlayerInput, ShotFamily, emptyInput } from '../input/types';
 import { COURT, SIM_DT, inSinglesCourt } from './constants';
-import { ContactContext, ShotType, contactQuality, gradeTiming, incomingPressure, planShot, pressureFactor, resolveShot, solvePlan } from './shots';
+import { ContactContext, DEFENCE, ShotType, contactQuality, counterTilt, gradeTiming, incomingPressure, planShot, pressureFactor, resolveShot, solvePlan } from './shots';
 import { SHOT_PRESETS } from './shotPresets';
 import { predictFlight, solveShot } from './trajectory';
 import { ContactEvent, LandEvent, World } from './world';
@@ -239,5 +239,51 @@ describe('low and short trajectories', () => {
     expect(shot.error).toBeLessThan(0.01);
     expect(flight.hitNet).toBe(false);
     expect(inSinglesCourt(flight.landing!.x, flight.landing!.y)).toBe(true);
+  });
+});
+
+describe('smash defence: every reply has its price', () => {
+  const fixed = () => 0.5;
+  // Смеш прийшов низько, гравець у середині корту.
+  const low = { contact: v3(0.3, 3.4, 0.5), body: { x: 0, y: 3.4 } };
+
+  it('flat under pressure is a counter-drive from any height below the head', () => {
+    expect(resolveShot(ctx({ ...low, family: 'flat' }))).toBe('lift-att');
+    expect(resolveShot(ctx({ ...low, family: 'flat', pressure: 1 }))).toBe('drive');
+  });
+
+  it('a counter-drive absorbs the pressure only when Perfect', () => {
+    expect(pressureFactor(1, 'flat', 'perfect')).toBeCloseTo(pressureFactor(1, 'soft', 'perfect'), 1);
+    expect(pressureFactor(1, 'flat', 'good')).toBeLessThan(pressureFactor(1, 'high', 'good'));
+    // Без тиску й без таймінгу — як раніше.
+    expect(pressureFactor(0.2, 'flat', 'good')).toBe(pressureFactor(0.2, 'flat'));
+  });
+
+  it('a mistimed counter-drive flies long when early and low when late', () => {
+    expect(counterTilt(-0.06, 'good')).toBeGreaterThan(0);
+    expect(counterTilt(0.06, 'good')).toBeLessThan(0);
+    expect(counterTilt(0.01, 'perfect')).toBe(0);
+    expect(Math.abs(counterTilt(-1, 'early'))).toBeCloseTo((DEFENCE.counterTiltMax * Math.PI) / 180);
+  });
+
+  it('a lift under pressure lands shorter, the worse the contact', () => {
+    const calm = planShot('lift', ctx({ ...low, quality: 0.6 }), fixed);
+    const pressed = planShot('lift', ctx({ ...low, quality: 0.6, pressure: 1 }), fixed);
+    expect(Math.abs(pressed.aimTarget.y)).toBeLessThan(Math.abs(calm.aimTarget.y) - 1);
+  });
+
+  it('a loose block floats over the net; a clean one stays tight', () => {
+    const clearance = (q: number) => {
+      const by = planShot('block', ctx({ ...low, quality: q, pressure: 1 }), () => 0).by;
+      return by.kind === 'netClearance' ? by.m : NaN;
+    };
+    expect(clearance(0.4)).toBeGreaterThan(clearance(0.9) + 0.3);
+  });
+
+  it('a smash from a poor contact aims closer to the net', () => {
+    const rear = { contact: v3(0, 5.6, 2.6), body: { x: 0, y: 5.8 }, family: 'power' as const, power: 1 };
+    const good = planShot('smash', ctx({ ...rear, quality: 1 }), fixed);
+    const poor = planShot('smash', ctx({ ...rear, quality: 0.4 }), fixed);
+    expect(Math.abs(poor.aimTarget.y)).toBeLessThan(Math.abs(good.aimTarget.y) - 0.5);
   });
 });
