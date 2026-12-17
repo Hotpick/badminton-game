@@ -6,7 +6,7 @@
 
 | Id | Механіка | Статус | Зачіпає | Spec |
 |---|---|---|---|---|
-| S001 | Позиційна гра: готовність, відновлення, динамічна база, ролі зон (E1–E4) | approved | src/sim/player.ts, src/sim/shots.ts, src/sim/world.ts, src/ai/aiPlayer.ts, src/render/playerView.ts | [S001-court-positioning.md](S001-court-positioning.md) |
+| S001 | Позиційна гра: готовність, відновлення, динамічна база, ролі зон (E1–E4) | done | src/sim/player.ts, src/sim/shots.ts, src/sim/world.ts, src/ai/aiPlayer.ts, src/render/playerView.ts | [S001-court-positioning.md](S001-court-positioning.md) |
 | S002 | Фізика волана й корт | done | src/sim/shuttle.ts, src/sim/trajectory.ts, src/sim/constants.ts | спадкова: `DESIGN.md` §Реалізм, `mechanics.md` §2 |
 | S003 | Пересування й футворк: швидкості, випад, спліт-степ, досяжність | done | src/sim/player.ts | спадкова: `DESIGN.md` §Футворк, `mechanics.md` §4 |
 | S004 | Замах, таймінг, якість контакту, вибір удару | done | src/sim/swing.ts, src/sim/shots.ts, src/sim/shotPresets.ts, src/sim/world.ts | спадкова: `DESIGN.md` §Удари, `mechanics.md` §5–7 |

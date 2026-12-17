@@ -2,7 +2,7 @@ import { describe, test } from 'vitest';
 import { AI_LEVELS, AiLevelId, AiPlayer } from '../ai/aiPlayer';
 import { playRally, seeded } from '../ai/sim.testutil';
 import { emptyInput } from '../input/types';
-import { SIM_DT } from './constants';
+import { SIM_DT, netHeightAt } from './constants';
 import { inReach } from './player';
 import { serveSpot } from './rules';
 import { predictFlight, solveForApex } from './trajectory';
@@ -113,6 +113,7 @@ function contactRows(a: AiLevelId, b: AiLevelId, n: number): ContactRow[] {
 
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? NaN;
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
+const pct2 = <T,>(rows: T[], f: (r: T) => boolean) => `${Math.round((100 * rows.filter(f).length) / Math.max(1, rows.length))}%`;
 const pct = (rows: ContactRow[], f: (r: ContactRow) => boolean) => `${Math.round((100 * rows.filter(f).length) / rows.length)}%`;
 
 describe.runIf(enabled)('court positioning audit', () => {
@@ -140,6 +141,60 @@ describe.runIf(enabled)('court positioning audit', () => {
       console.log(out.join('\n'));
     }
   }, 60000);
+
+  test('front-court height ladder: what happens by contact height relative to the tape', () => {
+    const bands: [string, number, number][] = [
+      ['≥ tape+0.2', 0.2, 9],
+      ['tape..+0.2', 0, 0.2],
+      ['tape−0.4..tape', -0.4, 0],
+      ['0.3 m..tape−0.4', -9, -0.4],
+    ];
+    for (const lvl of ['medium', 'hard'] as AiLevelId[]) {
+      type Row = { rel: number; z: number; shot: string; q: number; won: boolean; punished: boolean };
+      const rows: Row[] = [];
+      for (let seed = 1; seed <= 150; seed++) {
+        const w = new World();
+        w.rand = seeded(seed * 7 + 1);
+        const ais = [new AiPlayer(w, 1, AI_LEVELS[lvl], seeded(seed * 13 + 2)), new AiPlayer(w, -1, AI_LEVELS[lvl], seeded(seed * 17 + 3))];
+        w.players[0].pos = { ...serveSpot(1, true, false) };
+        w.players[1].pos = { ...serveSpot(-1, true, true) };
+        w.giveServe(1);
+        const rally: (Row & { side: number })[] = [];
+        for (let t = 0; t < 60; t += SIM_DT) {
+          w.step([ais[0].poll(), ais[1].poll()]);
+          let winner = 0;
+          for (const e of w.drainEvents()) {
+            if (e.type === 'contact') {
+              const prev = rally[rally.length - 1];
+              if (prev) prev.punished = e.shot === 'net-kill' || e.shot.startsWith('smash');
+              rally.push({ side: e.side, rel: e.contact.z - netHeightAt(e.contact.x), z: e.contact.z, shot: e.shot, q: e.quality, won: false, punished: false, front: Math.abs(e.contact.y) < 2.3 } as Row & { side: number; front: boolean });
+            } else if (e.type === 'land') winner = e.in ? (e.lastHitter ?? 1) : -(e.lastHitter ?? 1);
+          }
+          if (winner) {
+            for (const r of rally as (Row & { side: number; front: boolean })[]) if (r.front) rows.push({ ...r, won: r.side === winner });
+            break;
+          }
+        }
+      }
+      const out = [`== ${lvl} vs ${lvl}: ${rows.length} front-court contacts (serves excluded only by height)`];
+      for (const [name, lo, hi] of bands) {
+        const g = rows.filter((r) => r.rel >= lo && r.rel < hi && r.z >= 0.3);
+        if (!g.length) continue;
+        const shots = new Map<string, number>();
+        for (const r of g) shots.set(r.shot, (shots.get(r.shot) ?? 0) + 1);
+        const top = [...shots.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, n]) => `${k} ${Math.round((100 * n) / g.length)}%`).join(', ');
+        out.push(`${name.padEnd(17)} n=${String(g.length).padStart(4)}  won ${pct2(g, (r) => r.won)}  punished ${pct2(g, (r) => r.punished)}  q ${mean(g.map((r) => r.q)).toFixed(2)} | ${top}`);
+      }
+      const ns = rows.filter((r) => r.shot === 'net-shot' || r.shot === 'cross-net');
+      for (const [name, lo, hi] of [['net shot z ≥ 1.2', 1.2, 9], ['net shot 0.9–1.2', 0.9, 1.2], ['net shot 0.6–0.9', 0.6, 0.9], ['net shot < 0.6', 0, 0.6]] as [string, number, number][]) {
+        const g = ns.filter((r) => r.z >= lo && r.z < hi);
+        if (g.length) out.push(`${name.padEnd(17)} n=${String(g.length).padStart(4)}  won ${pct2(g, (r) => r.won)}  punished ${pct2(g, (r) => r.punished)}`);
+      }
+      const low = rows.filter((r) => r.z < 0.3);
+      if (low.length) out.push(`below 0.3 m        n=${String(low.length).padStart(4)}  won ${pct2(low, (r) => r.won)}  q ${mean(low.map((r) => r.q)).toFixed(2)}`);
+      console.log(out.join('\n'));
+    }
+  }, 120000);
 
   test('level matchups (wins of the first level)', () => {
     const out: string[] = [];

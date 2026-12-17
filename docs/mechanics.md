@@ -205,7 +205,7 @@ Zone is measured from the net: front < 2.3, mid 2.3–4.6, rear > 4.6.
 |---|---|---|---|
 | High (J) | Clear | Lift in the front zone, otherwise Clear | Lift |
 | Flat (I) | Attacking clear | In front: Push from 1.2 m up, Attacking lift below 1.2 m; otherwise Drive | In front: Attacking lift (contact is below 0.9 m); otherwise Attacking lift, or a counter-drive under attack |
-| Soft (K) | Drop (power ≤ 0.55) or Fast drop. With slice: Slice drop (aiming cross) or Reverse slice | Net shot or Cross net in front, otherwise Block | same as side |
+| Soft (K) | Drop (power ≤ 0.55) or Fast drop. With slice: Slice drop (aiming cross) or Reverse slice | Net shot or Cross net in front, otherwise Block | same as side; in front below 0.3 m — Lift |
 | Power (L) | Net kill (front zone and above the net); rushed → Attacking clear; power < 0.25 → Stick smash; late or power < 0.6 → Half smash; else Smash, or Jump smash in the air | Net kill in front above the net, otherwise Drive | Attacking lift |
 
 **Serve:** J high, K short, L flick, I drive. The direction is always diagonal; the stick moves it
@@ -216,6 +216,11 @@ towards the centre line or the side line.
   the net (±0.45 of the range), picks a point in it.
 - **Direction:** sideways aim sends the shot towards that line. With no aim it goes roughly
   straight from the contact point. Slice shots force cross-court or straight.
+- **Net height ladder (`NET_LADDER`):** a Net shot or Cross net played from more than 0.2 m under
+  the tape floats: +0.7 m of net clearance and +0.5 m of depth per metre below that point. From 0.6 m
+  it crosses ~0.5 m above the tape and stays above kill height on the far side for ~0.3 s (0.48–0.78 s
+  after contact); from tape height it stays tight. The pop-up adds "· низько" from +0.3 m of float
+  (contact below ~0.9 m).
 - **Scatter:** the target moves randomly by `spread·(1 − q)² + 0.05` (smashes get up to 0.1 more).
 - **Low quality** also asks for a lower net clearance (up to 0.35 m less), cuts smash speed
   (down to 80%) and lowers the apex of high shots (down to 85%). The solver only accepts paths
@@ -272,6 +277,8 @@ The AI is just another controller. It "presses" the same buttons as a person and
    on, below head height and outside the front zone, it adds counter-drives (`1.2·pressure·aggression`).
    An accurate AI lands more of them on Perfect. With probability
    `1 − tactics` all options weigh the same. It aims away from the opponent.
+   **Net height ladder:** in the tactical choice, a contact in front under the net cuts the Soft
+   (net shot) weight by up to 70% (fully at 0.8 m below the float point); the random choice ignores it.
    **Punishing position** (`outOfPosition`): the opponent's position 0.5 s ahead (from their current
    speed) is compared with their base. At the net (< 2.4 m) or 1.2 m in front of the base this is 1,
    and from 0.4 m it starts to rise. It adds a Flat option of weight `1.2·punish·out`: an attacking
@@ -393,3 +400,6 @@ These describe the current numbers, not the design intent.
   in front, Hard is late on 69% and rushed on 50%. Level balance over 400 rallies: Medium beats Easy
   324, Hard beats Easy 377, Hard beats Medium 327 (301 / 366 / 298 after E2). After the fix that keeps
   punishing to the tactical choice (Easy had punished as often as Hard): 321 / 380 / 324.
+- **Net height ladder (E4).** Before E4 a net shot won the rally about as often from 0.4 m as from
+  1.4 m. Now (150 rallies, AI vs itself) a net shot from 1.2 m up wins 58–59%, from 0.6–0.9 m 35–44%,
+  and Hard kills 30% of those low ones. Level balance over 400 rallies: 330 / 378 / 314.

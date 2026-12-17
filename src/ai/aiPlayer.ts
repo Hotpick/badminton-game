@@ -1,7 +1,7 @@
 import { Controller, PlayerInput, ShotFamily, emptyInput } from '../input/types';
 import { COURT, SIM_DT, inSinglesCourt, netHeightAt } from '../sim/constants';
 import { PlayerState, Side, inReach, maxSpeedIn } from '../sim/player';
-import { ATTACK_LIFT, DEFENCE, incomingPressure, positionError, strokeFor, zoneOf } from '../sim/shots';
+import { ATTACK_LIFT, DEFENCE, incomingPressure, netShotDrop, positionError, strokeFor, zoneOf } from '../sim/shots';
 import { SWING } from '../sim/swing';
 import type { Vec3 } from '../sim/vec3';
 import type { World } from '../sim/world';
@@ -505,6 +505,11 @@ export class AiPlayer implements Controller {
     } else {
       if (zone === 'front') opts = oppDeep ? [['soft', 0.7], ['high', 0.3]] : oppFront ? [['high', 0.8], ['soft', 0.2]] : [['soft', 0.5], ['high', 0.5]];
       else opts = [['high', 0.75], ['soft', 0.25]];
+    }
+    // Драбина висоти: з-під сітки net shot пливе — тактичний AI частіше піднімає (S001 §3.7).
+    if (tactical && zone === 'front' && stroke !== 'overhead') {
+      const low = Math.min(1, netShotDrop(contact) / 0.8);
+      opts = opts.map(([f, w]) => [f, f === 'soft' ? w * (1 - 0.7 * low) : w] as Opt);
     }
     // Кара за позицію: суперник попереду своєї бази — плаский за спину (атакуючий кліар чи ліфт, драйв).
     // Не з-над сітки (там добивання) і не з висоти push біля сітки.

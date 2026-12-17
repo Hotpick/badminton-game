@@ -130,6 +130,34 @@ export const ATTACK_LIFT = {
  * Ціна запізнення (docs/specs/S001-court-positioning.md §3.2): готовність ≥ `full` — усе; від `half` — смеш лише
  * половинний; нижче — Сильний зверху стає атакуючим кліаром, а кліар коротшає. Якість — множник за рівнем.
  */
+/**
+ * Драбина висоти біля сітки (docs/specs/S001-court-positioning.md §3.7): що нижче під верхом сітки
+ * контакт, то вище net shot проходить над нею і то далі падає — суперник добиває. Зовсім низько — лише ліфт.
+ */
+export const NET_LADDER = {
+  /** На скільки нижче верху сітки net shot починає «плисти», м. */
+  floatFrom: 0.2,
+  /** Додатковий запас над сіткою на кожен метр нижче, м. */
+  clearancePerM: 0.7,
+  /** Додаткова глибина на кожен метр нижче, м. */
+  depthPerM: 0.5,
+  /** Нижче цієї висоти контакту Soft у передній зоні — ліфт, м. */
+  liftOnlyBelow: 0.3,
+  /** З якого додаткового запасу над сіткою попап показує «низько», м. */
+  tagFrom: 0.3,
+} as const;
+
+/** Наскільки контакт нижче точки, з якої net shot починає «плисти», м (0 — не пливе). */
+export function netShotDrop(contact: Vec3): number {
+  return Math.max(0, netHeightAt(contact.x) - NET_LADDER.floatFrom - contact.z);
+}
+
+/** Мітка попапу для net shot, що поплив через низький контакт. */
+export function lowTag(shot: ShotType, contact: Vec3): string {
+  const floats = (shot === 'net-shot' || shot === 'cross-net') && NET_LADDER.clearancePerM * netShotDrop(contact) >= NET_LADDER.tagFrom;
+  return floats ? ' · низько' : '';
+}
+
 export const READINESS = {
   full: 0.8,
   half: 0.4,
@@ -246,7 +274,10 @@ export function resolveShot(ctx: ContactContext): ShotType {
         if (ctx.slice) return aimsCross(ctx) ? 'slice-drop' : 'reverse-slice';
         return ctx.power > 0.55 ? 'drop-fast' : 'drop';
       }
-      if (zone === 'front') return aimsCross(ctx) ? 'cross-net' : 'net-shot';
+      if (zone === 'front') {
+        if (ctx.contact.z < NET_LADDER.liftOnlyBelow) return 'lift';
+        return aimsCross(ctx) ? 'cross-net' : 'net-shot';
+      }
       return 'block';
     case 'power':
       if (zone === 'front' && aboveNet && stroke !== 'under') return 'net-kill';
@@ -345,6 +376,9 @@ export function planShot(type: ShotType, ctx: ContactContext, rand: () => number
   if (type.startsWith('smash')) depth -= DEFENCE.smashShort * (1 - ctx.quality);
   // Кліар у поспіху (не встиг стати за волан) — коротший.
   if ((type === 'clear' || type === 'clear-att') && readinessTier(ctx.readiness ?? 1) === 'rushed') depth -= READINESS.clearShort;
+  // Net shot з-під сітки пливе: падає далі (а нижче — ще й вище над сіткою, див. by).
+  const netDrop = type === 'net-shot' || type === 'cross-net' ? netShotDrop(ctx.contact) : 0;
+  depth += NET_LADDER.depthPerM * netDrop;
   depth = Math.max(spec.depth[0] - 2, depth);
 
   // Напрямок: приціл убік; без прицілу — уздовж лінії від точки контакту.
@@ -372,6 +406,7 @@ export function planShot(type: ShotType, ctx: ContactContext, rand: () => number
   // Контрдрайв на атаку — плаский удар з фіксованою швидкістю, а не дуга над сіткою.
   if (type === 'drive' && defending(ctx)) by = { kind: 'speed', mps: DEFENCE.counterSpeed };
   const miss = 1 - q;
+  if (netDrop > 0 && by.kind === 'netClearance') by = { kind: 'netClearance', m: by.m + NET_LADDER.clearancePerM * netDrop };
   // Блок на атаку з поганого контакту «пливе» над сіткою — суперник добиває.
   if (type === 'block' && defending(ctx) && by.kind === 'netClearance') by = { kind: 'netClearance', m: by.m + DEFENCE.blockFloat * miss };
   // Якість також псує параметр траєкторії: менший запас над сіткою, нижча швидкість.

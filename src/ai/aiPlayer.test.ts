@@ -153,3 +153,27 @@ describe('AI punishes position by level (docs/specs/S001-court-positioning.md §
     }
   });
 });
+
+describe('AI knows the net height ladder (docs/specs/S001-court-positioning.md §3.7)', () => {
+  type Choose = { chooseShot(contact: { x: number; y: number; z: number }, incoming?: number, lead?: number): { family: string } };
+  /** Частка net shot (Soft) AI біля сітки за висоти контакту z; суперник на своїй базі. */
+  const softShare = (level: AiLevelId, z: number) => {
+    let n = 0;
+    for (let s = 1; s <= 600; s++) {
+      const w = new World();
+      const opp = w.playerOf(1);
+      opp.pos = { x: 0, y: 3.6 };
+      opp.vel = { x: 0, y: 0 };
+      opp.base = { x: 0, y: 3.6 };
+      const ai = new AiPlayer(w, -1, AI_LEVELS[level], seeded(s)) as unknown as Choose;
+      if (ai.chooseShot({ x: 0, y: -1.0, z }, 0).family === 'soft') n++;
+    }
+    return n / 600;
+  };
+
+  it('S001-I18: from low under the net the AI plays fewer net shots, and a stronger level drops them more', () => {
+    const drop = (level: AiLevelId) => softShare(level, 0.85) - softShare(level, 0.45);
+    expect(softShare('hard', 0.45)).toBeLessThan(softShare('hard', 0.85));
+    expect(drop('easy')).toBeLessThan(drop('hard'));
+  });
+});

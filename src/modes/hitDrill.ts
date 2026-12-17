@@ -13,7 +13,7 @@ import { previewInterception } from '../render/interception';
 import { COLORS, groundCircle, toScreen } from '../render/view';
 import { COURT, SIM_DT } from '../sim/constants';
 import { PLAYER, SplitGrade, gradeSplit, requestSplit } from '../sim/player';
-import { SHOT_NAMES, TimingGrade, type ShotType, lateTag, shotCaption, strokeFor } from '../sim/shots';
+import { SHOT_NAMES, TimingGrade, type ShotType, lateTag, lowTag, shotCaption, strokeFor } from '../sim/shots';
 import { newSwing } from '../sim/swing';
 import { SHOT_PRESETS } from '../sim/shotPresets';
 import { solveShot } from '../sim/trajectory';
@@ -175,7 +175,7 @@ export class HitDrill implements Mode {
         this.playerView.strike(this.world.players[0], e.contact, e.shot);
         this.contact = e;
         const t = TIMING_LABEL[e.timing];
-        toast([{ text: shotCaption(e.shot, e.intended) }, { text: `${t.text}${lateTag(e.readiness)} · ${Math.round(e.quality * 100)}% · ${Math.round(e.speed * 3.6)} км/год`, cls: lateTag(e.readiness) ? 'warn' : t.cls }]);
+        toast([{ text: shotCaption(e.shot, e.intended) }, { text: `${t.text}${lateTag(e.readiness)}${lowTag(e.shot, e.contact)} · ${Math.round(e.quality * 100)}% · ${Math.round(e.speed * 3.6)} км/год`, cls: lateTag(e.readiness) || lowTag(e.shot, e.contact) ? 'warn' : t.cls }]);
         this.touch?.feedback(e.timing === 'perfect', this.vibration);
         if (this.drill === 'serve') this.setPhase('flight');
       } else if (e.type === 'whiff' && e.side === 1 && !this.contact) {

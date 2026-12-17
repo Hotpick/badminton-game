@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PlayerInput, ShotFamily, emptyInput } from '../input/types';
 import { COURT, SIM_DT, inSinglesCourt } from './constants';
-import { BASE_DEPTH, BASE_SHIFT, ContactContext, DEFENCE, READINESS, ShotType, baseAfter, contactQuality, counterTilt, gradeTiming, incomingPressure, lateTag, planShot, pressureFactor, resolveShot, shotCaption, solvePlan } from './shots';
+import { BASE_DEPTH, BASE_SHIFT, ContactContext, DEFENCE, READINESS, ShotType, baseAfter, NET_LADDER, lowTag, contactQuality, counterTilt, gradeTiming, incomingPressure, lateTag, planShot, pressureFactor, resolveShot, shotCaption, solvePlan } from './shots';
 import { SHOT_PRESETS } from './shotPresets';
 import { predictFlight, solveShot } from './trajectory';
 import { ContactEvent, LandEvent, World } from './world';
@@ -358,6 +358,44 @@ describe('attacking lift from the net (docs/specs/S001-court-positioning.md §3.
       return sum / 400;
     };
     expect(spread(0.2)).toBeGreaterThan(spread(1) + 0.4);
+  });
+});
+
+describe('net height ladder (docs/specs/S001-court-positioning.md §3.7)', () => {
+  const soft = { family: 'soft' as const, body: { x: 0, y: 1.5 }, quality: 0.9 };
+  /** Середні висота над сіткою, глибина й чи вийшло. */
+  const flight = (z: number) => {
+    let over = 0, depth = 0;
+    for (let i = 0; i < 40; i++) {
+      const c = ctx({ ...soft, contact: v3(0, 0.9, z) });
+      const s = solvePlan(planShot('net-shot', c, seededRand(i + 1)), c.contact, 1);
+      const f = predictFlight(c.contact, s.vel, true);
+      expect(f.hitNet).toBe(false);
+      const k = f.samples.findIndex((p) => p.y < 0);
+      over += f.samples[k].z;
+      depth += -(f.landing?.y ?? 0);
+    }
+    return { over: over / 40, depth: depth / 40 };
+  };
+
+  it('S001-I16: the lower under the tape, the higher a net shot crosses and the farther it lands', () => {
+    const hi = flight(1.3), mid = flight(0.9), low = flight(0.5);
+    expect(mid.over).toBeGreaterThan(hi.over + 0.1);
+    expect(low.over).toBeGreaterThan(mid.over + 0.15);
+    expect(low.depth).toBeGreaterThan(hi.depth + 0.3);
+  });
+
+  it('S001-I16: from just under the tape a net shot does not float, and its caption says so only when low', () => {
+    const plan = (z: number) => planShot('net-shot', ctx({ ...soft, contact: v3(0, 0.9, z) }), seededRand(5));
+    expect(plan(1.4)).toEqual(plan(1.33));
+    expect(lowTag('net-shot', v3(0, 0.9, 1.3))).toBe('');
+    expect(lowTag('net-shot', v3(0, 0.9, 0.5))).not.toBe('');
+    expect(lowTag('lift', v3(0, 0.9, 0.5))).toBe('');
+  });
+
+  it('S001-I17: Soft in the front zone below the lift-only height is a lift', () => {
+    expect(resolveShot(ctx({ ...soft, contact: v3(0, 0.9, NET_LADDER.liftOnlyBelow - 0.05) }))).toBe('lift');
+    expect(resolveShot(ctx({ ...soft, contact: v3(0, 0.9, NET_LADDER.liftOnlyBelow + 0.1) }))).toBe('net-shot');
   });
 });
 
