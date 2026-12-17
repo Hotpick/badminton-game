@@ -1,5 +1,6 @@
 import { Application, Container, Graphics } from 'pixi.js';
 import { paintAthlete, type AthleteCamera } from '../render/paintAthlete';
+import { paintAthleteShadow } from '../render/athleteLighting';
 import type { CharacterAppearance } from '../render/characterAppearance';
 import type { Pose } from '../render/athletePose';
 import type { Vec3 } from '../sim/vec3';
@@ -61,17 +62,17 @@ export async function createPreview(host: HTMLElement) {
     const rotatedY = ({ x, y }: Vec3) => (x - player.pos.x) * s + (y - player.pos.y) * c;
     const camera: AthleteCamera = {
       orbit,
-      project: (point) => ({
-        x: PPM * ((point.x - player.pos.x) * c - (point.y - player.pos.y) * s),
-        y: -PPM * (point.z * 0.965 + rotatedY(point) * 0.26),
-      }),
+      project: (point, out = { x: 0, y: 0 }) => {
+        out.x = PPM * ((point.x - player.pos.x) * c - (point.y - player.pos.y) * s);
+        out.y = -PPM * (point.z * 0.965 + rotatedY(point) * 0.26);
+        return out;
+      },
       depth: (point) => -rotatedY(point) * 0.965 - point.z * 0.26,
-      scaleAt: () => PPM,
     };
 
     figure.position.set(Math.round(app.screen.width / 2), Math.round(app.screen.height / 2 + 25 * zoom));
     figure.scale.set(zoom);
-    shadow.clear().ellipse(0, 0, 8.5, 2.8).fill({ color: 0x091417, alpha: 0.58 });
+    paintAthleteShadow(shadow.clear(), pose, camera.project);
     paintAthlete(body.clear(), pose, appearance, player, PPM, camera);
     overlay.clear();
     if (skeleton) {

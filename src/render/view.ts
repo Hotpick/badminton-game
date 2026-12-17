@@ -49,12 +49,14 @@ export function depthOf(y: number, z: number): number {
 }
 
 /** Світ (м) → екран (внутрішні пікселі). */
-export function toScreen(x: number, y: number, z = 0): Screen {
+export function toScreen(x: number, y: number, z = 0, out: Screen = { x: 0, y: 0 }): Screen {
   const ry = y - CAMERA.y;
   const rz = z - CAMERA.z;
   const depth = Math.max(0.1, -ry * cosP - rz * sinP);
   const up = -ry * sinP + rz * cosP;
-  return { x: CAMERA.cx + (CAMERA.focal * x) / depth, y: CAMERA.cy - (CAMERA.focal * up) / depth };
+  out.x = CAMERA.cx + (CAMERA.focal * x) / depth;
+  out.y = CAMERA.cy - (CAMERA.focal * up) / depth;
+  return out;
 }
 
 /** Скільки пікселів займає 1 м на цій глибині. */

@@ -12,6 +12,13 @@ Original prompt: Create a dev page at /character-lab in badminton-game using the
 - Phase 3 screenshots and the comparison gallery are in `artifacts/character-lab/phase-3`. Playwright captured 105 matched 4× poses across five views, two matched native gameplay frames, and 120 additional preset screenshots. It verified that the rig overlays match across presets, checked preview playback and mobile layout, and compared the decoded PNG export against the preview.
 - The production build and all 304 Vitest tests passed.
 
+## Phase 4 Lighting and Shading
+
+- Reviewed the anatomy, joint deformation, jump-smash footwork, and clothing and equipment passes against `references/target-character.png`. The target uses broader lit planes, stronger overlap shadows, and clearer shoe contact.
+- Character Lab and gameplay share a warm overhead court light and cached material tones. Highlights follow projected limb axes, jersey cross-sections, hair, shoe surfaces, and the racket rim. Ground shadows follow the posed feet and shift and fade continuously through jumps.
+- Matched Playwright captures are in `artifacts/character-lab/phase-4/index.html`. The comparison includes 105 fixed 4× poses across five views, 108 additional Lab pairs across 1×, 2× and 4×, and six native court pairs including jump takeoff, contact, and landing. The court comparison uses the same seed, frame and camera for each pair.
+- On the same two-athlete court frame in Chromium WebGL with SwiftShader, the median trial mean for updates plus Pixi rendering was 0.815 ms before and 0.818 ms after. The 95th percentile was 1.0 ms in both versions. These are CPU timings through WebGL submission. The benchmark scripts and raw manifests are included with the screenshots.
+
 ## Phase 5 Animation Polish and Badminton Biomechanics
 
 - Character Lab gained split-step, footwork (chassé, direction change, recovery), clear and net-shot clips, plus `characterLab.clip()` for 3D pose data. New scripts: `record:motion` (slow-motion GIFs, keyframes, motion metrics), `record:court` (Shot Lab gameplay, rig from a git ref vs working tree, same seed and frames) and `compare:motion` (HTML report). The baseline was recorded before any animation change.

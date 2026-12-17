@@ -8,6 +8,7 @@ import { AthletePose } from './athletePose';
 import { contactFramePosition } from './contactFrame';
 import type { Interception } from './interception';
 import { paintAthlete } from './paintAthlete';
+import { paintAthleteShadow } from './athleteLighting';
 import { COLORS, groundCircle, pxPerMeter, toScreen } from './view';
 
 export class PlayerView {
@@ -40,7 +41,6 @@ export class PlayerView {
   update(p: PlayerState, alpha: number, shuttle: Vec3 | null, serving: boolean, interception: Interception | null = null, receiving = false): Vec3 | null {
     const x = p.prevPos.x + (p.pos.x - p.prevPos.x) * alpha;
     const y = p.prevPos.y + (p.pos.y - p.prevPos.y) * alpha;
-    const z = p.prevZ + (p.z - p.prevZ) * alpha;
 
     this.container.zIndex = y;
 
@@ -51,7 +51,6 @@ export class PlayerView {
       const r = reachVolume(p);
       groundCircle(gr, r.cx, r.cy, r.rh, 28).stroke({ color: 0xffffff, alpha: 0.16, width: 1, pixelLine: true });
     }
-    groundCircle(gr, x, y, z > 0.15 ? 0.22 : 0.3, 14).fill({ color: COLORS.shadow, alpha: 0.4 });
     if (p.loaded > 0) {
       const a = toScreen(x - 0.3, y + 0.35);
       const b = toScreen(x - 0.3 + 0.6 * (p.loaded / PLAYER.loadedTime), y + 0.35);
@@ -82,6 +81,7 @@ export class PlayerView {
       : null;
     const reaction = this.reaction ? { won: this.reaction.won, age: Math.max(0, now - this.reaction.at) } : null;
     const pose = this.skeleton.sample(p, alpha, contactShuttle ?? shuttle, serving, hit, reaction, interception, receiving);
+    paintAthleteShadow(gr, pose);
     const b = this.body;
     b.clear();
 

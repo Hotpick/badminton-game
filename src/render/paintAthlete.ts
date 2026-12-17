@@ -3,12 +3,12 @@ import type { PlayerState } from '../sim/player';
 import type { Vec3 } from '../sim/vec3';
 import type { Pose } from './athletePose';
 import type { CharacterAppearance } from './characterAppearance';
-import { depthOf, pxPerMeter, toScreen, type Screen } from './view';
+import { depthOf, type Screen } from './view';
+import { ATHLETE_INK as INK, athleteRamp, projectArenaLight, projectAthlete, snapAthlete as snap, tint, type AthleteProjection } from './athleteLighting';
 
 type Point = Screen;
 type Side = 'L' | 'R';
 
-const INK = 0x221f2a;
 const UP = { x: 0, y: 1 };
 const RACKET_OVAL = Array.from({ length: 16 }, (_, i) => ({
   x: Math.cos(i * Math.PI / 8),
@@ -35,28 +35,18 @@ const JERSEY_DIGITS: Record<string, Point[][]> = {
   9: digit([0.06, 1, 0.77, 1, 1, 0.77, 1, 0.15, 0.81, 0, 0.17, 0, 0, 0.15, 0, 0.41, 0.17, 0.54, 1, 0.54]),
 };
 
-const snap = (n: number) => Math.round(n * 2) / 2;
 const offset = (p: Point, x: number, y: number): Point => ({ x: p.x + x, y: p.y + y });
 const mix = (a: Point, b: Point, t: number): Point => ({
   x: a.x + (b.x - a.x) * t,
   y: a.y + (b.y - a.y) * t,
 });
-const project = ({ x, y, z }: Vec3) => toScreen(x, y, z);
 const depth = ({ y, z }: Vec3) => depthOf(y, z);
-const scaleAt = ({ y, z }: Vec3) => pxPerMeter(y, z);
 
 export interface AthleteCamera {
-  project(point: Vec3): Screen;
+  project: AthleteProjection;
   depth(point: Vec3): number;
-  scaleAt(point: Vec3): number;
   /** Orbit around the player in radians, relative to the game's +Y camera. */
   orbit: number;
-}
-
-function tint(a: number, b: number, t: number): number {
-  const channel = (shift: number) =>
-    Math.round(((a >> shift) & 255) * (1 - t) + ((b >> shift) & 255) * t) << shift;
-  return channel(16) | channel(8) | channel(0);
 }
 
 function axis(a: Point, b: Point): Point {
@@ -110,7 +100,7 @@ function hull(points: Point[]): Point[] {
 /** A tapered silhouette with a rounded outside and a compressed inside at the bend. */
 function limb(
   g: Graphics, a: Point, joint: Point, b: Point, width: [number, number, number, number, number],
-  unit: number, shade: number, skin: number, light: number,
+  unit: number, skin: number, ramp: ReturnType<typeof athleteRamp>, light: Point,
 ): void {
   const upperLength = Math.hypot(joint.x - a.x, joint.y - a.y);
   const lowerLength = Math.hypot(b.x - joint.x, b.y - joint.y);
@@ -137,14 +127,16 @@ function limb(
   const bendRadius = width[2] * unit;
   const lowerRadius = width[3] * unit * (1 + 0.09 * flex);
   const r2 = width[4] * unit;
-  const border = unit * 0.63;
+  const border = unit * 0.55;
   const miter = Math.abs(cross) / Math.max(0.001, 1 + dot);
   const folded = dot < -0.8 || miter * (bendRadius + border) >
     Math.min(0.69 * upperLength, 0.29 * lowerLength);
+  const upperLight = upperSide.x * light.x + upperSide.y * light.y;
+  const lowerLight = lowerSide.x * light.x + lowerSide.y * light.y;
   const lift = (p: Point, n: Point, r: number) => offset(p, n.x * r, n.y * r);
   const contour = (color: number, edge: number, scale: number, lightBias: number) => {
     const placed = (p: Point, n: Point, r: number, side: number) =>
-      lift(p, n, (r * scale + edge) * side + n.x * lightBias);
+      lift(p, n, (r * scale + edge) * side + (n.x * light.x + n.y * light.y) * lightBias * r);
     const outer = [
       placed(a, upperSide, r0, outside), placed(upperMid, upperSide, upperRadius, outside),
       placed(joint, upperSide, bendRadius, outside), placed(joint, arcA, bendRadius, outside),
@@ -165,38 +157,44 @@ function limb(
       polygon(g, color, outer[2], outer[3], outer[4], outer[5], joint);
     } else {
       const innerBend = offset(joint, (upperSide.x + lowerSide.x) / (1 + dot)
-        * -(bendRadius * scale + edge) * outside + lightBias,
-        (upperSide.y + lowerSide.y) / (1 + dot) * -(bendRadius * scale + edge) * outside);
+        * -(bendRadius * scale + edge) * outside + light.x * lightBias * bendRadius,
+        (upperSide.y + lowerSide.y) / (1 + dot) * -(bendRadius * scale + edge) * outside + light.y * lightBias * bendRadius);
       polygon(g, color, ...outer, innerTip, innerLower, innerBend, innerUpper, innerRoot);
     }
   };
   contour(INK, border, 1, 0);
-  contour(shade, 0, 1, 0);
-  contour(skin, 0, 0.71, -0.15 * unit);
+  contour(ramp.skinShade, 0, 1, 0);
+  contour(skin, 0, 0.72, 0.19);
 
-  const compression = Math.max(0, flex - 0.45) * Math.abs(cross);
+  // The compressed face stays inside the bend and tapers into the lower
+  // segment. Its width goes to zero before the bend changes sides.
+  const compression = Math.max(0, flex - 0.19) * Math.abs(cross);
   if (compression > 0) {
-    const creaseEnd = mix(joint, b, 0.21);
     const inner = -outside * bendRadius;
-    polygon(g, shade, lift(joint, lowerSide, inner * 0.54),
-      lift(creaseEnd, lowerSide, inner * (0.54 - compression)),
-      lift(creaseEnd, lowerSide, inner * 0.54));
+    polygon(g, ramp.skinDeep, lift(joint, lowerSide, inner * 0.66),
+      lift(lowerMid, lowerSide, inner * (0.66 - compression * 0.95)),
+      lift(lowerMid, lowerSide, inner * 0.73));
   }
 
-  // The highlight stays on the upper segment and tapers before the compression.
-  const bias = -upperSide.x * 0.43;
-  const highlightStart = mix(a, joint, 0.29);
-  const highlightEnd = mix(a, joint, 0.69);
-  polygon(g, light, lift(highlightStart, upperSide, upperRadius * (bias + 0.19)),
-    lift(highlightEnd, upperSide, bendRadius * (bias + 0.10)),
-    lift(highlightEnd, upperSide, bendRadius * (bias - 0.10)),
-    lift(highlightStart, upperSide, upperRadius * (bias - 0.09)));
+  // Broad, tapered planes on the muscle bellies. Offset continuously along
+  // each segment normal so a sweeping arm never switches highlight sides.
+  const upperBias = upperLight * 0.41;
+  const upperEnd = mix(upperMid, joint, 0.56);
+  polygon(g, ramp.skinLight, lift(mix(a, upperMid, 0.48), upperSide, r0 * (upperBias - 0.16)),
+    lift(upperMid, upperSide, upperRadius * (upperBias + 0.31)),
+    lift(upperEnd, upperSide, bendRadius * (upperBias + 0.18)),
+    lift(upperEnd, upperSide, bendRadius * (upperBias - 0.19)));
+  const lowerBias = lowerLight * 0.43;
+  const lowerEnd = mix(lowerMid, b, 0.59);
+  polygon(g, ramp.skinLight, lift(lowerMid, lowerSide, lowerRadius * (lowerBias - 0.22)),
+    lift(lowerMid, lowerSide, lowerRadius * (lowerBias + 0.24)),
+    lift(lowerEnd, lowerSide, (lowerRadius + r2) * 0.5 * (lowerBias + 0.14)),
+    lift(lowerEnd, lowerSide, (lowerRadius + r2) * 0.5 * (lowerBias - 0.09)));
 }
 
 export function paintAthlete(g: Graphics, pose: Pose, appearance: CharacterAppearance, p: PlayerState, ppm: number, camera?: AthleteCamera): void {
-  const projectPoint = camera?.project ?? project;
+  const projectPoint = camera?.project ?? projectAthlete;
   const pointDepth = camera?.depth ?? depth;
-  const pointScale = camera?.scaleAt ?? scaleAt;
   const yaw = pose.chestYaw - (camera?.orbit ?? 0);
   const viewOfChest = -p.side * Math.cos(yaw);
   const back = viewOfChest < 0;
@@ -208,15 +206,9 @@ export function paintAthlete(g: Graphics, pose: Pose, appearance: CharacterAppea
   const flutter = Math.min(1, Math.hypot(p.vel.x, p.vel.y) / 4 + Math.abs(p.vz) / 3);
   const sway = flutter * Math.sin(p.time * 23) - (p.vel.x * cameraX - p.vel.y * Math.sin(camera?.orbit ?? 0)) * 0.13;
   const { jersey, shorts, skin, hair, shoes, socks, wristbands } = appearance;
-  const skinShade = tint(skin, 0x783c40, 0.49);
-  const skinLight = tint(skin, 0xffebbd, 0.56);
-  const jerseyLight = tint(jersey.base, jersey.trim, 0.39);
-  const jerseyShade = tint(jersey.panels, INK, 0.29);
+  const ramp = athleteRamp(appearance);
+  const { skinShade, skinLight, jerseyLight, jerseyShade, jerseyDeep, shortShade, shortLight, hairShade, hairLight } = ramp;
   const trim = jersey.trim;
-  const shortShade = tint(shorts.base, 0x141923, 0.5);
-  const shortLight = tint(shorts.base, shorts.panels, 0.65);
-  const hairShade = tint(hair.color, 0x15141d, 0.55);
-  const hairLight = tint(hair.color, 0xc8926e, 0.34);
 
   const shL = projectPoint(pose.shL);
   const shR = projectPoint(pose.shR);
@@ -225,6 +217,7 @@ export function paintAthlete(g: Graphics, pose: Pose, appearance: CharacterAppea
   const shoulder = mix(shL, shR, 0.5);
   const hip = mix(hipL, hipR, 0.5);
   const head = projectPoint(pose.head);
+  const light = projectArenaLight(pose.head, head, projectPoint);
   const handR = projectPoint(pose.handR);
   const racketHead = projectPoint(pose.racketHead);
   const shoulderDepth = (pointDepth(pose.shL) + pointDepth(pose.shR)) * 0.5;
@@ -269,20 +262,20 @@ export function paintAthlete(g: Graphics, pose: Pose, appearance: CharacterAppea
     const shoe = (along: number, across: number, height: number) => projectPoint(shoeWorld(along, across, height));
     const hem = mix(h, k, 0.57);
     const ankle = shoe(-0.02, 0, 0.065);
-    limb(g, hem, k, ankle, [2.22, 2.04, 1.48, 1.78, 0.84], u, skinShade, skin, skinLight);
+    limb(g, hem, k, ankle, [2.22, 2.04, 1.48, 1.78, 0.84], u, skin, ramp, light);
     const sockHeight = socks.height === 'crew' ? 0.68 : 0.83;
     const sock = mix(k, ankle, sockHeight);
     const cuff = mix(k, ankle, sockHeight + 0.075);
     const collar = mix(ankle, shoe(-0.02, 0, 0.04), 0.65);
     const shin = axis(k, ankle);
     const wrap = (at: Point, width: number) => offset(at, shin.y * width * u, -shin.x * width * u);
-    const sockShade = tint(socks.color, 0x3c4964, 0.31);
+    const sockShade = ramp.sockShade;
     const sockRadius = socks.height === 'crew' ? 1.21 : 1.04;
     polygon(g, INK, wrap(sock, -sockRadius - 0.29), wrap(sock, sockRadius + 0.29),
       wrap(collar, 1.23), wrap(collar, -1.23));
     polygon(g, sockShade, wrap(sock, -sockRadius), wrap(sock, sockRadius),
       wrap(collar, 0.97), wrap(collar, -0.97));
-    const sockLight = -shin.y * 0.23;
+    const sockLight = (shin.y * light.x - shin.x * light.y) * 0.29;
     polygon(g, socks.color, wrap(sock, sockLight - 0.68), wrap(sock, sockLight + 0.68),
       wrap(collar, sockLight + 0.6), wrap(collar, sockLight - 0.6));
     if (socks.stripe !== undefined) {
@@ -306,22 +299,22 @@ export function paintAthlete(g: Graphics, pose: Pose, appearance: CharacterAppea
       shoe(0.143, 0.04, 0.077), shoe(0.18, 0.015, 0.072),
       shoe(0.169, -0.029, 0.081), shoe(0.026, -0.037, 0.119),
     ];
-    line(g, INK, 0.83 * u, hull([...bottom, ...upper, ...tread]), true);
+    line(g, INK, 0.64 * u, hull([...bottom, ...upper, ...tread]), true);
     polygon(g, shoes.sole, ...hull([...bottom, ...tread]));
-    polygon(g, tint(shoes.upper, 0xe9f1fb, 0.55), ...hull([...tread, ...midsole]));
-    polygon(g, tint(shoes.upper, 0x455475, 0.26), ...hull([...midsole, ...upper]));
+    polygon(g, ramp.shoeMidsole, ...hull([...tread, ...midsole]));
+    polygon(g, ramp.shoeShade, ...hull([...midsole, ...upper]));
     polygon(g, shoes.upper, ...upper);
-    const visibleSide = pointDepth(shoeWorld(0, 0.05, 0.07)) < pointDepth(shoeWorld(0, -0.05, 0.07)) ? 1 : -1;
+    const acrossDepth = pointDepth(shoeWorld(0, -0.05, 0.07)) - pointDepth(shoeWorld(0, 0.05, 0.07));
+    const visibleSide = Math.max(-1, Math.min(1, acrossDepth * 24));
     const panel = (along: number, across: number, height: number) => shoe(along, across * visibleSide, height);
     polygon(g, shoes.accent, panel(-0.064, 0.03, 0.092), panel(-0.018, 0.044, 0.108),
       panel(0.053, 0.049, 0.098), panel(0.117, 0.053, 0.066), panel(0.046, 0.05, 0.065),
       panel(-0.015, 0.046, 0.075));
-    polygon(g, tint(shoes.upper, 0xffffff, 0.35), shoe(0.068, -0.035, 0.101),
-      shoe(0.134, -0.032, 0.091), shoe(0.164, 0.008, 0.085), shoe(0.083, 0.021, 0.105));
-    if (pointScale(footWorld) > 20) {
-      line(g, tint(shoes.accent, shoes.upper, 0.60), 0.43 * u,
-        [shoe(0.025, -0.023, 0.122), shoe(0.043, 0.023, 0.115)]);
-    }
+    const acrossX = upper[2].x - upper[7].x;
+    const acrossY = upper[2].y - upper[7].y;
+    const shoeBias = (acrossX * light.x + acrossY * light.y) / Math.max(1, Math.hypot(acrossX, acrossY)) * 0.014;
+    polygon(g, ramp.shoeLight, shoe(0.061, shoeBias - 0.022, 0.104),
+      shoe(0.132, shoeBias - 0.023, 0.087), shoe(0.161, shoeBias + 0.013, 0.079), shoe(0.069, shoeBias + 0.016, 0.099));
 
     const thigh = axis(h, k);
     const top = mix(offset(h, -thigh.x * 0.96 * u, -thigh.y * 0.96 * u), hip, 0.17);
@@ -333,7 +326,9 @@ export function paintAthlete(g: Graphics, pose: Pose, appearance: CharacterAppea
       seam(1.05, 0), seam(0.96, 2.64), seam(0.31, 3.2), seam(0.13, 2.91), seam(0, 1.68));
     polygon(g, shorts.base, seam(0.04, -1.81), seam(0.24, -2.66), seam(0.91, -2.14),
       seam(1.01, 0), seam(0.91, 2.14), seam(0.24, 2.66), seam(0.04, 1.81));
-    polygon(g, shortLight, seam(0.16, -1.87), seam(0.28, -0.54), seam(0.8, -0.68), seam(0.87, -1.39));
+    const thighLight = (thigh.y * light.x - thigh.x * light.y) * 1.34;
+    polygon(g, shortLight, seam(0.18, thighLight - 0.78), seam(0.27, thighLight + 0.70),
+      seam(0.68, thighLight + 0.39), seam(0.79, thighLight - 0.49));
     polygon(g, shortShade, seam(0.73, -2.19), seam(0.89, 0.16), seam(0.75, 2.24),
       seam(0.91, 2.11), seam(1.01, 0), seam(0.91, -2.11));
     const sidePanel = (t: number, d: number) => seam(t, panelSide * d);
@@ -370,8 +365,15 @@ export function paintAthlete(g: Graphics, pose: Pose, appearance: CharacterAppea
       }
     }
     line(g, INK, 1.28 * u, rim, true);
-    line(g, 0xdce9ee, 0.66 * u, rim, true);
-    line(g, jersey.trim, 0.77 * u, rim.slice(10, 15));
+    line(g, 0x9cadbe, 0.69 * u, rim, true);
+    const heading = Math.atan2(light.x * shaft.x + light.y * shaft.y, light.x * shaft.y - light.y * shaft.x);
+    const arc: Point[] = [];
+    for (let i = -2; i <= 2; i++) {
+      const t = heading + i * Math.PI / 8;
+      const y = Math.sin(t);
+      arc.push(at(Math.cos(t) * width * (0.95 + 0.12 * y), y * length));
+    }
+    line(g, 0xf3f9f2, 0.76 * u, arc);
   }
 
   function arm(side: Side): void {
@@ -379,7 +381,7 @@ export function paintAthlete(g: Graphics, pose: Pose, appearance: CharacterAppea
     const e = projectPoint(pose[`elbow${side}`]);
     const h = projectPoint(pose[`hand${side}`]);
     const end = mix(sh, e, 0.38);
-    limb(g, end, e, h, [1.87, 1.84, 1.22, 1.46, 0.88], u, skinShade, skin, skinLight);
+    limb(g, end, e, h, [1.87, 1.84, 1.22, 1.46, 0.88], u, skin, ramp, light);
     const forearm = axis(e, h);
     const hand = (along: number, wide: number) =>
       offset(h, (forearm.x * along + forearm.y * wide) * u, (forearm.y * along - forearm.x * wide) * u);
@@ -401,15 +403,19 @@ export function paintAthlete(g: Graphics, pose: Pose, appearance: CharacterAppea
         thumb(1.10, 0.57), thumb(0.43, 0.86), thumb(-0.48, 1.17), thumb(-0.9, 0.57));
       polygon(g, skinShade, thumb(-0.48, 0.81), thumb(0.1, 0.28), thumb(1.01, 0.36),
         thumb(0.65, 0.68), thumb(0.18, 0.63));
-      polygon(g, skinLight, thumb(-0.35, -0.69), thumb(0.38, -0.77), thumb(0.95, -0.49), thumb(0.51, -0.26));
+
     } else {
       polygon(g, INK, hand(-0.79, -1.31), hand(0.26, -1.56), hand(0.92, -0.94),
         hand(1.34, -0.42), hand(1.47, 0.55), hand(0.79, 1.13), hand(-0.16, 1.45), hand(-0.85, 1.22));
       polygon(g, skin, hand(-0.91, -0.67), hand(0.16, -1.08), hand(0.62, -0.63),
         hand(0.81, -0.46), hand(1.01, 0.45), hand(0.44, 0.87), hand(-0.82, 0.73));
       polygon(g, skinShade, hand(-0.12, -0.83), hand(0.45, -0.65), hand(0.74, 0.17), hand(0.45, 0.13));
-      polygon(g, skinLight, hand(-0.45, 0.21), hand(0.55, 0.38), hand(0.32, 0.74), hand(-0.3, 0.61));
+
     }
+
+    const handLight = (forearm.y * light.x - forearm.x * light.y) * 0.34;
+    polygon(g, skinLight, hand(-0.48, handLight - 0.25), hand(0.43, handLight - 0.21),
+      hand(0.52, handLight + 0.17), hand(-0.24, handLight + 0.25));
 
     const upper = axis(sh, e);
     const cap = mix(offset(sh, -upper.x * 1.45 * u, -upper.y * 1.45 * u), shoulder, 0.19);
@@ -417,10 +423,15 @@ export function paintAthlete(g: Graphics, pose: Pose, appearance: CharacterAppea
       offset(mix(cap, end, t), upper.y * width * u, -upper.x * width * u);
     polygon(g, INK, sleeve(0, -1.25), sleeve(0.16, -2.35), sleeve(0.39, -2.68), sleeve(0.95, -2.15),
       sleeve(1.04, 0.34), sleeve(0.94, 2.15), sleeve(0.35, 2.53), sleeve(0.12, 2.06), sleeve(0, 1.25));
-    polygon(g, jersey.panels, sleeve(0.02, -1.15), sleeve(0.20, -1.99), sleeve(0.40, -2.2),
+    polygon(g, jerseyShade, sleeve(0.02, -1.15), sleeve(0.20, -1.99), sleeve(0.40, -2.2),
       sleeve(0.93, -1.77), sleeve(1.02, 0.33), sleeve(0.91, 1.7), sleeve(0.33, 2.06), sleeve(0.02, 1.15));
-    polygon(g, jersey.base, sleeve(0.12, -1.02), sleeve(0.35, -1.92), sleeve(0.92, -1.41),
-      sleeve(0.97, 0.20), sleeve(0.40, 0.93), sleeve(0.15, 0.88));
+    const capLight = upper.y * light.x - upper.x * light.y;
+    polygon(g, jersey.base, sleeve(0.10, capLight * 0.38 - 0.96), sleeve(0.32, capLight * 0.63 - 1.22),
+      sleeve(0.90, capLight * 0.55 - 0.96), sleeve(0.94, capLight * 0.52 + 0.82),
+      sleeve(0.36, capLight * 0.61 + 1.36), sleeve(0.14, capLight * 0.38 + 0.91));
+    polygon(g, jerseyLight, sleeve(0.16, capLight * 0.82 - 0.53), sleeve(0.32, capLight * 1.19 - 0.67),
+      sleeve(0.68, capLight * 1.19 - 0.28), sleeve(0.73, capLight * 1.01 + 0.28),
+      sleeve(0.32, capLight * 1.19 + 0.52));
     polygon(g, trim, sleeve(0.83, -1.82), sleeve(0.92, -1.77), sleeve(1.02, 0.33),
       sleeve(0.91, 1.70), sleeve(0.84, 1.72), sleeve(0.94, 0.29));
 
@@ -472,51 +483,60 @@ export function paintAthlete(g: Graphics, pose: Pose, appearance: CharacterAppea
       ...sections.map(([t, width, inset]) => at(t, -width - inset * edge)),
       ...sections.slice().reverse().map(([t, width, inset]) => at(t, width + inset * edge)),
     ];
-    tube(g, INK, neckRoot, head, 2.08 * u, 1.59 * u);
-    tube(g, skinShade, neckRoot, jaw, 1.5 * u, 1.19 * u);
-    tube(g, skin, offset(neckRoot, -u * 0.34, 0), offset(jaw, -u * 0.23, 0), 0.64 * u, 0.79 * u);
-    polygon(g, INK, ...contour(1.41).map((pt, i) => {
+    const crossLight = across.x * light.x + across.y * light.y;
+    const neckLight = light.x * u;
+    tube(g, INK, neckRoot, head, 1.99 * u, 1.53 * u);
+    tube(g, ramp.skinDeep, neckRoot, jaw, 1.5 * u, 1.19 * u);
+    tube(g, skinShade, offset(neckRoot, neckLight * 0.53, 0), offset(jaw, neckLight * 0.37, 0), 0.93 * u, 0.76 * u);
+    polygon(g, INK, ...contour(1.33).map((pt, i) => {
       const section = Math.min(i, sections.length * 2 - 1 - i);
-      const edge = section === 0 ? 0.36 : section === sections.length - 1 ? -0.36 : 0;
+      const edge = section === 0 ? 0.31 : section === sections.length - 1 ? -0.31 : 0;
       return offset(pt, up.x * edge * u, up.y * edge * u);
     }));
-    polygon(g, jerseyShade, ...contour(0.83));
-    polygon(g, jersey.base, at(-0.065, -shWidth * 0.65), at(0.035, -shWidth - 0.58),
-      at(0.19, -chestWidth - 0.53), at(0.43, -ribsWidth - 0.34),
-      at(0.73, -waistWidth - 0.38), at(0.91, -hipWidth - 0.21),
-      at(0.97, hipWidth * 0.32), at(0.64, hipWidth * 0.73), at(0.27, shWidth * 0.79),
-      at(0.028, shWidth * 0.66), at(-0.075, shWidth * 0.39));
+    polygon(g, jerseyDeep, ...contour(0.83));
+    polygon(g, jerseyShade, at(-0.092, -shWidth * 0.66), at(0.026, -shWidth - 0.60),
+      at(0.20, -chestWidth - 0.54), at(0.43, -ribsWidth - 0.52), at(0.73, -waistWidth - 0.35),
+      at(0.96, -hipWidth - 0.30), at(1.013, hipWidth * 0.78), at(0.95, hipWidth + 0.22),
+      at(0.70, waistWidth + 0.33), at(0.43, ribsWidth + 0.51), at(0.20, chestWidth + 0.57),
+      at(0.025, shWidth + 0.56), at(-0.087, shWidth * 0.65));
+    const lit = (t: number, x: number) => at(t, x + crossLight * (1.36 - t * 0.60));
+    polygon(g, jersey.base, lit(-0.076, -shWidth * 0.42), lit(0.038, -shWidth * 0.74),
+      lit(0.21, -chestWidth * 0.73), lit(0.43, -ribsWidth * 0.78), lit(0.74, -waistWidth * 0.61),
+      lit(0.94, -hipWidth * 0.49), lit(0.94, hipWidth * 0.32), lit(0.68, hipWidth * 0.61),
+      lit(0.24, shWidth * 0.73), lit(0.052, shWidth * 0.59), lit(-0.053, shWidth * 0.40));
+    // The light catches the shoulder yoke. The side panels use the same
+    // cross-sections as the jersey and remain continuous around the ribs.
+    polygon(g, jerseyLight, lit(0.026, -shWidth * 0.66), lit(-0.076, -shWidth * 0.39),
+      lit(-0.070, shWidth * 0.36), lit(0.035, shWidth * 0.62),
+      lit(0.167, shWidth * 0.40), lit(0.115, -shWidth * 0.10), lit(0.197, -shWidth * 0.59));
     const surfaceShift = signedTurn * viewOfChest;
     const surface = (t: number, x: number) => at(t,
       x * (1 - 0.58 * profile) + surfaceShift * (shWidth * 0.62 - t * 0.85));
-    // Shoulder yoke and side panels follow the same cross-sections as the base.
-    polygon(g, jerseyLight, at(-0.03, -shWidth * 0.82), at(0.02, -shWidth - 0.29),
-      at(0.14, -shWidth * 0.76), surface(0.13, -0.78), surface(0.04, -1.60));
-    polygon(g, jersey.panels, surface(0.03, 1.22), at(-0.035, shWidth * 0.57),
-      at(-0.015, shWidth + 0.24), at(0.17, chestWidth + 0.16), surface(0.135, 1.36));
 
-    const sidePanel = (side: number, exposure: number, color: number) => {
+    const sidePanel = (side: number, exposure: number) => {
+      const inset = exposure + crossLight * side * 0.24;
       const edge = (t: number, x: number) => at(t, side * x);
-      polygon(g, color, edge(0.19, chestWidth + 0.55), edge(0.43, ribsWidth + 0.46),
+      polygon(g, jerseyDeep, edge(0.19, chestWidth + 0.55), edge(0.43, ribsWidth + 0.46),
         edge(0.73, waistWidth + 0.36), edge(0.95, hipWidth + 0.32),
-        edge(1.015, hipWidth * 0.81), edge(0.82, waistWidth - exposure),
-        edge(0.53, ribsWidth - exposure), edge(0.26, chestWidth - exposure * 0.57));
-      polygon(g, tint(color, trim, 0.76), edge(0.28, chestWidth - exposure * 0.58),
-        edge(0.54, ribsWidth - exposure + 0.03), edge(0.82, waistWidth - exposure + 0.07),
-        edge(0.95, hipWidth - exposure * 0.61), edge(0.80, waistWidth - exposure + 0.52),
-        edge(0.53, ribsWidth - exposure + 0.62));
+        edge(1.015, hipWidth * 0.81), edge(0.82, waistWidth - inset),
+        edge(0.53, ribsWidth - inset), edge(0.26, chestWidth - inset * 0.57));
+      polygon(g, ramp.panelEdge, edge(0.28, chestWidth - inset * 0.58),
+        edge(0.54, ribsWidth - inset + 0.03), edge(0.82, waistWidth - inset + 0.07),
+        edge(0.95, hipWidth - inset * 0.61), edge(0.80, waistWidth - inset + 0.52),
+        edge(0.53, ribsWidth - inset + 0.62));
     };
     const panelSpread = profile * 0.33;
-    sidePanel(-1, 0.59 + panelSpread + 0.96 * Math.max(0, surfaceShift), jersey.panels);
-    sidePanel(1, 0.59 + panelSpread - 0.96 * Math.min(0, surfaceShift), jerseyShade);
+    sidePanel(-1, 0.59 + panelSpread + 0.96 * Math.max(0, surfaceShift));
+    sidePanel(1, 0.59 + panelSpread - 0.96 * Math.min(0, surfaceShift));
 
     const crease = Math.min(0.11, Math.abs(shoulderTilt - hipTilt) * 0.30 + flutter * 0.032);
-    polygon(g, tint(jersey.base, jersey.panels, 0.63), surface(0.73 - crease, -3.12),
-      surface(0.81, -0.21), surface(0.87 + crease, 1.06), surface(0.85, -0.67));
-    polygon(g, jerseyLight, surface(0.88, -2.57), surface(0.92, 0.13), surface(0.955, -0.48), surface(0.93, -2.58));
+    polygon(g, jerseyShade, lit(0.66 - crease, -waistWidth * 0.73),
+      lit(0.76, -waistWidth * 0.16), lit(0.88 + crease, hipWidth * 0.39), lit(0.83, -waistWidth * 0.50));
+    polygon(g, jerseyLight, lit(0.84, -waistWidth * 0.45), lit(0.89, hipWidth * 0.34),
+      lit(0.935, -hipWidth * 0.09), lit(0.91, -hipWidth * 0.50));
 
     const neckDrop = 0.08 + 0.055 * viewOfChest;
-    polygon(g, jerseyShade, surface(-0.14, -1.80), surface(-0.14, 1.80),
+    polygon(g, jerseyDeep, surface(-0.14, -1.80), surface(-0.14, 1.80),
       surface(0.03, 1.44), surface(neckDrop + 0.045, 0), surface(0.03, -1.44));
     polygon(g, trim, surface(-0.106, -1.42), surface(-0.106, 1.42),
       surface(0.015, 1.16), surface(neckDrop + 0.015, 0), surface(0.015, -1.16));
@@ -537,7 +557,6 @@ export function paintAthlete(g: Graphics, pose: Pose, appearance: CharacterAppea
       polygon(g, trim, surface(0.29, -2.50), surface(0.29, -0.99),
         surface(0.355, -1.28), surface(0.355, -2.47));
     }
-
   }
 
   function face(): void {
@@ -548,8 +567,14 @@ export function paintAthlete(g: Graphics, pose: Pose, appearance: CharacterAppea
       return offset(head, (x + turn * y * 0.09 + tuft * sway * 0.27) * 0.93 * u,
         ((y - tilt * x * turn * 0.19 + tuft * p.vz * 0.08) * 0.91 + 0.22) * u);
     };
-    const shape = (color: number, points: [number, number][]) =>
-      polygon(g, color, ...points.map(([x, y]) => at(x, y)));
+    const shape = (color: number, points: readonly (readonly [number, number])[], bias = 0) => {
+      const vertices: number[] = [];
+      for (const [x, y] of points) {
+        const point = at(x + bias, y);
+        vertices.push(snap(point.x), snap(point.y));
+      }
+      g.poly(vertices, true).fill(color);
+    };
 
     shape(INK, [[-3.65, -1.32], [-3.02, -3.23], [-1.56, -3.72], [1.71, -3.63],
       [3.05, -2.94], [3.44, -0.97], [3.5 + turn * 0.44, 0.98], [2.77, 2.37],
@@ -566,7 +591,7 @@ export function paintAthlete(g: Graphics, pose: Pose, appearance: CharacterAppea
         [2.43, 1.48], [1.19, 2.38], [-0.66, 2.47], [-2.03, 1.59], [-2.66, 0.04]]);
       shape(skinLight, [[turn * 0.51 - 1.84, -1.21 - tilt], [turn * 0.68 + 0.33, -1.61 - tilt],
         [turn * 0.68 + 0.61, 0.35 - tilt], [turn * 0.62 + 0.19, 0.8 - tilt],
-        [-0.91, 0.38], [-1.98, 0.92]]);
+        [-0.91, 0.38], [-1.98, 0.92]], 0.62 + light.x * 0.86);
     }
     const crown: [number, number][] = hair.style === 'swept'
       ? [[-3.34, -2.9], [-2.83, -4.04], [-1.97, -3.93], [-1.38, -5.32],
@@ -587,17 +612,19 @@ export function paintAthlete(g: Graphics, pose: Pose, appearance: CharacterAppea
     shape(hair.color, [[-3.1, -2.71], [-2.21, -3.83], [-0.86, -4.13], [1.33, -3.99],
       [2.86, -3.31], [2.59, -1.71], [1.23, -1.97 + rear * 2.19 - hairline],
       [-0.96, -1.87 + rear * 2.63 - hairline], [-2.43, -1.3 + rear * 0.75]]);
+    // One crown plane and a smaller light cluster. Both slide within the
+    // crown as the camera orbits, and use the same tuft deformation.
+    const crownBias = light.x * 0.69;
     if (hair.style === 'curls') {
-      shape(hairLight, [[-2.64, -3.36], [-1.84, -4.13], [-0.93, -4.43], [-0.37, -4.08],
-        [-1.45, -3.68], [-1.7, -3.16]]);
-      shape(hairLight, [[0.08, -3.62], [0.65, -4.56], [1.41, -4.59], [2.09, -4.1], [1.13, -3.91]]);
+      shape(ramp.hairPlane, [[-2.32, -3.62], [-1.59, -4.46], [-0.74, -4.69], [0.07, -4.08],
+        [0.86, -4.63], [1.71, -4.44], [2.28, -3.88], [0.47, -3.58], [-0.07, -3.36], [-1.45, -3.25]], crownBias);
+      shape(hairLight, [[-1.89, -3.91], [-1.36, -4.32], [-0.77, -4.42],
+        [-0.24, -4.01], [-0.86, -3.84], [-1.32, -3.63]], crownBias);
     } else {
-      shape(hairLight, [[-2.68, -2.95], [-1.51, -3.96], [-0.24, -4.08],
-        [1.52, -3.82], [-0.56, -3.37], [-1.75, -2.87], [-2.28, -2.36]]);
-      if (hair.style === 'swept') {
-        shape(tint(hair.color, hairLight, 0.56), [[-1.6, -2.26], [-0.38, -3.06], [1.8, -3.29],
-          [1.11, -2.75], [-0.49, -2.57], [-1.44, -1.74]]);
-      }
+      shape(ramp.hairPlane, [[-2.47, -2.99], [-1.75, -3.73], [-0.64, -3.93], [1.73, -3.67],
+        [1.01, -3.11], [-0.38, -2.92], [-1.61, -2.39], [-2.26, -2.65]], crownBias);
+      shape(hairLight, [[-1.87, -3.28], [-1.35, -3.66], [-0.57, -3.76], [1.23, -3.62],
+        [-0.59, -3.36], [-1.64, -2.94]], crownBias);
     }
 
     const eyes = turn * 0.59;
@@ -669,9 +696,9 @@ export function paintAthlete(g: Graphics, pose: Pose, appearance: CharacterAppea
   const exposedNeck = Math.max(0, Math.min(1, (neckLength / u - 1.75) / 1.25)) * u;
   if (exposedNeck > 0) {
     const nape = mix(neckRoot, jaw, 0.65);
-    tube(g, skinShade, nape, jaw, exposedNeck, 1.08 * exposedNeck);
-    tube(g, skin, offset(nape, -0.25 * exposedNeck, 0), offset(jaw, -0.14 * exposedNeck, 0),
-      0.62 * exposedNeck, 0.71 * exposedNeck);
+    tube(g, ramp.skinDeep, nape, jaw, exposedNeck, 1.08 * exposedNeck);
+    tube(g, skinShade, offset(nape, light.x * exposedNeck * 0.6, 0), offset(jaw, light.x * exposedNeck * 0.44, 0),
+      0.58 * exposedNeck, 0.65 * exposedNeck);
   }
   if (!racketBehind) racket();
   for (const side of arms) if (layer(side) <= 0) arm(side);
