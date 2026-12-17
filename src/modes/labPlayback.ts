@@ -2,7 +2,8 @@ import { type Container, Graphics } from 'pixi.js';
 import { SIM_DT } from '../sim/constants';
 import { type Vec3, lerp, v3 } from '../sim/vec3';
 import { AthletePose } from '../render/athletePose';
-import { P1_PALETTE, P2_PALETTE, PlayerView } from '../render/playerView';
+import { CHARACTER_APPEARANCES } from '../render/characterAppearance';
+import { PlayerView } from '../render/playerView';
 import type { ShuttleView } from '../render/shuttleView';
 import { COLORS, groundCircle, toScreen } from '../render/view';
 import type { LabRally } from './labRally';
@@ -39,7 +40,7 @@ export class LabPlayback {
   autoStop = true;
   /** Скільки кроків сима вже програно (дробове при сповільненні). */
   private t = 0;
-  private p1View = new PlayerView(P1_PALETTE);
+  private p1View = new PlayerView(CHARACTER_APPEARANCES.blue);
   private p2View: PlayerView | null = null;
   private struck = new Set<number>();
   private stopped = false;
@@ -48,7 +49,7 @@ export class LabPlayback {
   constructor(readonly rally: LabRally, private readonly shuttleView: ShuttleView) {
     this.addView(this.p1View);
     if (rally.frames[0].p2) {
-      this.p2View = new PlayerView(P2_PALETTE);
+      this.p2View = new PlayerView(CHARACTER_APPEARANCES.red);
       this.p2View.showPower = false;
       this.addView(this.p2View);
     }

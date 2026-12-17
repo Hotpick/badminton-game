@@ -8,7 +8,8 @@ import { Controller, FlippedController } from '../input/types';
 import type { Settings } from '../ui/settings';
 import { lookAhead } from '../render/cameraRig';
 import { createNet, drawNet } from '../render/court';
-import { P1_PALETTE, P2_PALETTE, PlayerView } from '../render/playerView';
+import { CHARACTER_APPEARANCES } from '../render/characterAppearance';
+import { PlayerView } from '../render/playerView';
 import { ShuttleView } from '../render/shuttleView';
 import { previewInterception } from '../render/interception';
 import { COLORS, groundCircle, groundQuad } from '../render/view';
@@ -78,7 +79,7 @@ export class MatchMode implements Mode {
   private readonly worldLayer = new Container();
   private readonly overlay = new Graphics();
   private readonly net = createNet();
-  private readonly views: [PlayerView, PlayerView] = [new PlayerView(P1_PALETTE), new PlayerView(P2_PALETTE)];
+  private readonly views: [PlayerView, PlayerView] = [new PlayerView(CHARACTER_APPEARANCES.blue), new PlayerView(CHARACTER_APPEARANCES.red)];
   private readonly shuttleView = new ShuttleView();
   private readonly scoreboard: Scoreboard;
 

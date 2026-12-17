@@ -1,4 +1,5 @@
 import './style.css';
+import { CHARACTER_APPEARANCES, type AppearancePreset } from '../render/characterAppearance';
 import { buildClip, CLIPS, FRAME_RATE, type Animation, type ClipFrame } from './clips';
 import { createPreview, VIEWS, type View, type Zoom } from './preview';
 
@@ -35,6 +36,7 @@ root.innerHTML = `
       </div>
     </section>
     <aside class="lab-controls" aria-label="Character controls">
+      <fieldset><legend>Appearance</legend><div class="lab-zooms">${choices('appearance', Object.keys(CHARACTER_APPEARANCES), 'blue')}</div></fieldset>
       <fieldset><legend>Animation</legend><div class="lab-animations">${choices('animation', Object.keys(CLIPS), 'idle')}</div></fieldset>
       <fieldset><legend>View</legend><div class="lab-views">${choices('view', Object.keys(VIEWS), 'diagonal')}</div></fieldset>
       <fieldset><legend>Zoom</legend><div class="lab-zooms">${choices('zoom', ['1x', '2x', '4x'], '4x')}</div></fieldset>
@@ -51,6 +53,7 @@ root.innerHTML = `
 const get = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
 const state = {
   animation: 'idle' as Animation, view: 'diagonal' as View, zoom: 4 as Zoom,
+  appearance: 'blue' as AppearancePreset,
   frame: 0, playing: false, speed: 1, skeleton: false, joints: false,
 };
 
@@ -78,7 +81,7 @@ async function start() {
       clip = buildClip(state.animation);
       clipCache.set(state.animation, clip);
     }
-    preview.draw(clip[state.frame], state.view, state.zoom, state.skeleton, state.joints);
+    preview.draw(clip[state.frame], state.view, state.zoom, state.skeleton, state.joints, CHARACTER_APPEARANCES[state.appearance]);
     frameInput.max = String(lastFrame());
     frameInput.value = String(state.frame);
     frameDisplay.textContent = `${String(state.frame).padStart(3, '0')} / ${lastFrame()} · ${FRAME_RATE} fps`;
@@ -128,7 +131,8 @@ async function start() {
     if (name === 'animation') {
       state.animation = value as Animation;
       state.frame = clock = 0;
-    } else if (name === 'view') state.view = value as View;
+    } else if (name === 'appearance') state.appearance = value as AppearancePreset;
+    else if (name === 'view') state.view = value as View;
     else if (name === 'zoom') state.zoom = Number.parseInt(value, 10) as Zoom;
     else if (input.id === 'skeleton') state.skeleton = input.checked;
     else if (input.id === 'joints') state.joints = input.checked;
@@ -156,7 +160,7 @@ async function start() {
 
   capture.addEventListener('click', () => {
     setPlaying(false);
-    const file = `character-${state.animation}-${state.view}-f${state.frame}-${state.zoom}x.png`;
+    const file = `character-${state.appearance}-${state.animation}-${state.view}-f${state.frame}-${state.zoom}x.png`;
     preview.canvas.toBlob((blob) => {
       if (!blob) {
         status.textContent = 'PNG export failed. Try Save PNG again.';

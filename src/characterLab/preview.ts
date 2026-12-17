@@ -1,6 +1,6 @@
 import { Application, Container, Graphics } from 'pixi.js';
 import { paintAthlete, type AthleteCamera } from '../render/paintAthlete';
-import { P1_PALETTE } from '../render/playerView';
+import type { CharacterAppearance } from '../render/characterAppearance';
 import type { Pose } from '../render/athletePose';
 import type { Vec3 } from '../sim/vec3';
 import type { ClipFrame } from './clips';
@@ -53,7 +53,7 @@ export async function createPreview(host: HTMLElement) {
     grid.stroke({ color: 0x73968c, alpha: 0.6, pixelLine: true });
   }
 
-  function draw(frame: ClipFrame, view: View, zoom: Zoom, skeleton: boolean, joints: boolean) {
+  function draw(frame: ClipFrame, view: View, zoom: Zoom, skeleton: boolean, joints: boolean, appearance: CharacterAppearance) {
     const { player, pose } = frame;
     const orbit = VIEWS[view];
     const c = Math.cos(orbit);
@@ -72,7 +72,7 @@ export async function createPreview(host: HTMLElement) {
     figure.position.set(Math.round(app.screen.width / 2), Math.round(app.screen.height / 2 + 25 * zoom));
     figure.scale.set(zoom);
     shadow.clear().ellipse(0, 0, 8.5, 2.8).fill({ color: 0x091417, alpha: 0.58 });
-    paintAthlete(body.clear(), pose, P1_PALETTE, player, PPM, camera);
+    paintAthlete(body.clear(), pose, appearance, player, PPM, camera);
     overlay.clear();
     if (skeleton) {
       for (const [from, to] of BONES) {

@@ -5,7 +5,8 @@ import { TouchController } from '../input/touch';
 import { Controller, type ShotFamily } from '../input/types';
 import { lookAhead } from '../render/cameraRig';
 import { createNet, drawNet } from '../render/court';
-import { P1_PALETTE, P2_PALETTE, PlayerView } from '../render/playerView';
+import { CHARACTER_APPEARANCES } from '../render/characterAppearance';
+import { PlayerView } from '../render/playerView';
 import { ShuttleView } from '../render/shuttleView';
 import { previewInterception } from '../render/interception';
 import { COLORS, groundCircle, toScreen } from '../render/view';
@@ -100,8 +101,8 @@ export class HitDrill implements Mode {
   private readonly overlay = new Graphics();
   private readonly hud = new Graphics();
   private readonly net = createNet();
-  private readonly playerView = new PlayerView(P1_PALETTE);
-  private readonly robotView = new PlayerView(P2_PALETTE);
+  private readonly playerView = new PlayerView(CHARACTER_APPEARANCES.blue);
+  private readonly robotView = new PlayerView(CHARACTER_APPEARANCES.red);
   private readonly shuttleView = new ShuttleView();
 
   private readonly vibration: boolean;

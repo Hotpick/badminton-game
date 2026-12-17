@@ -3,23 +3,12 @@ import { PLAYER, PlayerState, reachVolume } from '../sim/player';
 import type { ShotType } from '../sim/shots';
 import type { Vec3 } from '../sim/vec3';
 import { SIM_DT } from '../sim/constants';
+import type { CharacterAppearance } from './characterAppearance';
 import { AthletePose } from './athletePose';
 import { contactFramePosition } from './contactFrame';
 import type { Interception } from './interception';
 import { paintAthlete } from './paintAthlete';
 import { COLORS, groundCircle, pxPerMeter, toScreen } from './view';
-
-export interface PlayerPalette {
-  shirt: number;
-  shirtDark: number;
-  skin: number;
-  hair: number;
-  shorts: number;
-  shoes: number;
-}
-
-export const P1_PALETTE: PlayerPalette = { shirt: 0x4aa3ff, shirtDark: 0x2b6fb8, skin: 0xf0c39a, hair: 0x3a2a1e, shorts: 0x1d2a44, shoes: 0xf2f2f2 };
-export const P2_PALETTE: PlayerPalette = { shirt: 0xff6a5a, shirtDark: 0xb8443a, skin: 0xd9a57c, hair: 0x15110e, shorts: 0x3a1d1d, shoes: 0xf2f2f2 };
 
 export class PlayerView {
   readonly container = new Container();
@@ -29,7 +18,7 @@ export class PlayerView {
   showReach = true;
   showPower = true;
 
-  constructor(private readonly palette: PlayerPalette) {
+  constructor(private readonly appearance: CharacterAppearance) {
     this.container.addChild(this.body);
   }
 
@@ -121,7 +110,7 @@ export class PlayerView {
       const a = this.trail[i - 1], c = this.trail[i];
       b.moveTo(a.x, a.y).lineTo(c.x, c.y).stroke({ width: 1.3, color: 0xcaffff, alpha: 0.38 * (1 - (now - a.at) / 0.075) });
     }
-    paintAthlete(b, pose, this.palette, p, pxPerMeter(y, 1));
+    paintAthlete(b, pose, this.appearance, p, pxPerMeter(y, 1));
     if (hit && hit.age < 0.085) {
       const q = toScreen(hit.point.x, hit.point.y, hit.point.z);
       const t = hit.age / 0.085;
