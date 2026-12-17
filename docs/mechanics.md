@@ -248,6 +248,11 @@ The AI is just another controller. It "presses" the same buttons as a person and
 4. **Timing:** it starts charging only when it is in place (within 0.45 of the stand point) or in the
    last 0.14 s. It releases at the ideal moment plus Gaussian noise `timingSigma`.
    It lunges (by script) when it can't run to a ball lower than 1.7 m.
+   **Net lunge** (`AI_LUNGE`): a ball below 1.55 m and closer than 2.0 m to the net is taken with a
+   lunge, not by walking up to the net. The AI stops 2.0 m short of the contact point (on the line from
+   the contact to itself, tilted back), or stays put if it is already closer, and lunges toward the
+   shuttle 0.22 s before contact. The lunge carries the body about 1.1 m, so at contact it is about
+   0.8 m from the shuttle. In general the AI never aims to stand closer than 0.7 m to the net.
 5. It leaves balls going clearly out. After its own shot it goes back to a base position
    that depends on that shot.
 

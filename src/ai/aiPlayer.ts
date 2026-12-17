@@ -71,7 +71,25 @@ interface Plan {
   /** Зсув моменту відпуску від ідеального (додатний — раніше). */
   releaseOffset: number;
   leave: boolean;
+  /** Брати випадом із `stand` (точка старту випаду), а не підходити впритул. */
+  lunge: boolean;
 }
+
+/**
+ * Волан нижче верху сітки в передній зоні беруть випадом, а не підбігаючи впритул: гравець зупиняється
+ * за `launch` м від точки контакту і робить випад за `lead` с до удару. Випад несе тіло ≈ 1.1 м,
+ * тож у момент контакту воно ≈ 0.8 м від волана (ідеал `positionError` — 0.75 м) і ≈ 1 м від сітки.
+ */
+export const AI_LUNGE = {
+  lead: 0.22,
+  launch: 2.0,
+  /** Не вище цього (м) — інакше крок до сітки й удар зверху (добивання, push). */
+  maxZ: 1.55,
+  /** Передня зона: ближче до сітки, ніж лінія короткої подачі (1.98 м). */
+  maxY: 2.0,
+  /** Найближча до сітки точка, куди AI йде стати (м); ракетка дістає ще ~1.35 м уперед. */
+  netStand: 0.7,
+} as const;
 
 function gauss(rand: () => number): number {
   const u = Math.max(1e-9, rand());
@@ -182,8 +200,16 @@ export class AiPlayer implements Controller {
       input.shotPressed = c.family;
     }
 
-    // Випад, якщо не встигаємо добігти до низького волана; стрибок — для смешу з місця.
-    if (me.mode === 'ground' && dist > 0.55 && dist < 1.6 && left < 0.32 && left > 0.1 && plan.contact.z < 1.7) {
+    // Запланований випад біля сітки: стартуємо за AI_LUNGE.lead до контакту в бік волана.
+    if (plan.lunge && me.mode === 'ground' && left <= AI_LUNGE.lead && left > 0.06 && !inReach(me, plan.contact)) {
+      const dx = plan.contact.x - me.pos.x;
+      const dy = plan.contact.y - me.pos.y;
+      const d = Math.max(Math.hypot(dx, dy), 1e-6);
+      input.lungePressed = true;
+      input.move = { x: dx / d, y: dy / d };
+    } else if (plan.lunge && me.mode !== 'ground') {
+      // У випаді рух не керується; після нього — не бігти далі до сітки.
+    } else if (me.mode === 'ground' && !plan.lunge && dist > 0.55 && dist < 1.6 && left < 0.32 && left > 0.1 && plan.contact.z < 1.7) {
       input.lungePressed = true;
       const d = Math.max(dist, 1e-6);
       input.move = { x: (plan.stand.x - me.pos.x) / d, y: (plan.stand.y - me.pos.y) / d };
@@ -299,7 +325,7 @@ export class AiPlayer implements Controller {
     // Вища точка — атакувальніший удар. Навіть обережний AI намагається брати високий волан над головою
     // (≥ 2.0 м — інакше смеш неможливий), агресивний — ще вище.
     const prefZ = 2.15 + 0.4 * this.level.aggression;
-    type Cand = { score: number; contact: Vec3; t: number; stand: { x: number; y: number } };
+    type Cand = { score: number; contact: Vec3; t: number; stand: { x: number; y: number }; lunge: boolean };
     let best: Cand | null = null;
     let lastResort: Cand | null = null;
     for (let k = 0; k < path.length; k += 2) {
@@ -312,9 +338,22 @@ export class AiPlayer implements Controller {
       // Форхенд чи бекхенд: з боку ракетки, якщо волан не надто далеко в інший бік.
       const hand = overhead || (p.x - me.pos.x) * rs > -0.5 ? rs : -rs;
       // Стати збоку від точки контакту і трохи позаду неї.
-      const stand = { x: p.x - hand * d * 0.8, y: p.y + this.side * d * 0.6 };
-      // Біля сітки не підійти ближче за netGap — дотягуємось рукою (або у випаді).
-      if (stand.y * this.side < 0.35) stand.y = this.side * 0.35;
+      let stand = { x: p.x - hand * d * 0.8, y: p.y + this.side * d * 0.6 };
+      // Низький волан біля сітки — точка старту випаду на лінії «волан → гравець» (з нахилом назад).
+      const lunge = p.z < AI_LUNGE.maxZ && p.y * this.side < AI_LUNGE.maxY && !inReach(me, p);
+      if (lunge) {
+        let ux = me.pos.x - p.x;
+        let uy = (me.pos.y - p.y) * this.side;
+        const n = Math.max(Math.hypot(ux, uy), 1e-6);
+        ux /= n;
+        uy = Math.max(uy / n, 0.45);
+        const m = Math.hypot(ux, uy);
+        const back = Math.min(AI_LUNGE.launch, n);
+        // Уже ближче, ніж точка старту, — лишитися на місці й випадати звідси.
+        stand = n <= AI_LUNGE.launch ? { x: me.pos.x, y: me.pos.y } : { x: p.x + (ux / m) * back, y: p.y + this.side * (uy / m) * back };
+      }
+      // До сітки впритул не підходять: тіло ≥ AI_LUNGE.netStand від неї — дотягуємось рукою (або у випаді).
+      if (stand.y * this.side < AI_LUNGE.netStand) stand.y = this.side * AI_LUNGE.netStand;
       // Похибка прочитання: зменшується, коли волан ближче.
       const fade = Math.max(0, Math.min(1, left / total));
       stand.x += readErr.x * fade;
@@ -325,6 +364,9 @@ export class AiPlayer implements Controller {
       const vmax = dist > 1e-6 ? maxSpeedIn(me, { x: dx / dist, y: dy / dist }) * this.level.speed : 1;
       // Уже на місці — встигаємо; інакше час бігу + розгін/гальмування.
       let need = dist < 0.2 ? 0 : dist / vmax + 0.18;
+      // Випад стартує за AI_LUNGE.lead до контакту; добігти до точки старту можна й трохи пізніше — тоді
+      // випад довший (бонус швидкості розбігу).
+      if (lunge) need += AI_LUNGE.lead - 0.2;
       // Волан і так пролетить у зоні досяжності — можна відбити з місця (захист від смешу в тіло).
       const fromHere = inReach(me, p);
       if (fromHere && need > left) {
@@ -332,9 +374,9 @@ export class AiPlayer implements Controller {
         stand.x = me.pos.x;
         stand.y = me.pos.y;
       }
-      const cand: Cand = { score: fromHere && left < 0.35 ? 0.3 : 0, contact: p, t, stand };
-      // Випад додає ~1 м досяжності для низьких воланів.
-      const lungeBonus = p.z < 1.7 ? 0.25 : 0;
+      const cand: Cand = { score: fromHere && left < 0.35 ? 0.3 : 0, contact: p, t, stand, lunge };
+      // Випад додає ~1 м досяжності для низьких воланів (запланований уже врахований у точці старту).
+      const lungeBonus = p.z < 1.7 && !lunge ? 0.25 : 0;
       if (need > left + lungeBonus || (p.z < 0.3 && dist > 0.4 && left > 0.5)) {
         lastResort = cand;
         continue;
@@ -358,6 +400,7 @@ export class AiPlayer implements Controller {
       choice: sameTarget ? prev!.choice : null,
       releaseOffset: prev?.releaseOffset ?? -gauss(this.rand) * this.level.timingSigma + 0.005,
       leave,
+      lunge: pick.lunge,
     };
   }
 
