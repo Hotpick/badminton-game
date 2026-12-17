@@ -324,7 +324,7 @@ Only Medium and Hard use jump smash, slice and deception (Hard does so 15–30% 
   restarts itself after the match; `T` toggles slow motion).
 - **Tutorial** (`src/modes/tutorial.ts`, lessons in `src/modes/lessons.ts`, spec S008): a course of lessons
   with a goal per step, and a practice mode per lesson. It runs on top of the training drill with the same
-  physics. Each lesson sets its own assists while it runs and never touches the saved settings. Attempts in
+  physics. Each lesson sets its own assists while it runs (auto-return is always off) and never touches the saved settings. Attempts in
   slow motion (T) do not count. Progress is saved in localStorage (`badminton.tutorial.v1`). The first launch
   asks «Вперше граєш?». Ready lessons so far: 1 Movement (4 floor markers, back to the base after each),
   2 Swing and timing (3 hits at 80%+ power, then Good+ timing on 5 of the last 8).

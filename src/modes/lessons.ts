@@ -67,8 +67,9 @@ export interface Lesson {
 
 const GOOD: TimingGrade[] = ['perfect', 'good'];
 
-const BASICS: LessonAssists = { autoTiming: false, autoReturn: true, autoSplit: true };
-const ADVANCED: LessonAssists = { autoTiming: false, autoReturn: true, autoSplit: false };
+// Авто-повернення в навчанні вимкнене завжди: повертатися на базу гравець вчиться сам.
+const BASICS: LessonAssists = { autoTiming: false, autoReturn: false, autoSplit: true };
+const ADVANCED: LessonAssists = { autoTiming: false, autoReturn: false, autoSplit: false };
 
 /** Позначки уроку руху: усі чотири кути своєї половини, навхрест. */
 const MOVE_MARKERS = [
@@ -84,7 +85,7 @@ export const LESSONS: Lesson[] = [
     name: 'Рух',
     group: 'basics',
     summary: 'Як бігати кортом і чому після кожного удару повертаються на базу.',
-    assists: { ...BASICS, autoReturn: false },
+    assists: BASICS,
     steps: [
       {
         hint: '[move] — бігти. Добіжи до світлої позначки, потім повернись у кільце бази.',
@@ -126,7 +127,7 @@ export const LESSONS: Lesson[] = [
   { id: 7, name: 'Досяжність', group: 'advanced', summary: 'Випад до далекого волана і jump smash.', assists: ADVANCED, steps: [] },
   { id: 8, name: 'Захист', group: 'advanced', summary: 'Під смешем: блок, контрдрайв, лифт.', assists: ADVANCED, steps: [] },
   { id: 9, name: 'Slice й обман', group: 'advanced', summary: 'Slice-дроп і затримка контакту.', assists: ADVANCED, steps: [] },
-  { id: 10, name: 'Позиційна гра', group: 'advanced', summary: 'Повертайся на базу — і встигатимеш до кожного волана.', assists: { ...ADVANCED, autoReturn: false }, steps: [] },
+  { id: 10, name: 'Позиційна гра', group: 'advanced', summary: 'Повертайся на базу — і встигатимеш до кожного волана.', assists: ADVANCED, steps: [] },
   { id: 11, name: 'Фінал', group: 'advanced', summary: 'Справжній розіграш проти найслабшого AI.', assists: { autoTiming: false, autoReturn: false, autoSplit: false }, steps: [] },
 ];
 

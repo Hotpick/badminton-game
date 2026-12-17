@@ -119,4 +119,8 @@ describe('S008 lessons', () => {
     expect(withButtons('[move] і [nope]', 'touch')).toBe('джойстик і [nope]');
     expect(lessonAssists(lessonById(6)!, true).autoSplit).toBe(true);
   });
+
+  it('auto-return is off in every lesson: going back to the base is part of the lesson', () => {
+    for (const l of LESSONS) for (const touch of [false, true]) expect(lessonAssists(l, touch).autoReturn, `${l.id}`).toBe(false);
+  });
 });
