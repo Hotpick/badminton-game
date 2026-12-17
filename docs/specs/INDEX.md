@@ -13,3 +13,4 @@
 | S005 | Правила, подача, рахунок, матч | done | src/sim/rules.ts, src/modes/match.ts | спадкова: `DESIGN.md` §Матч, `mechanics.md` §8 |
 | S006 | Гра вдвох | done | src/modes, src/input | спадкова: `DESIGN.md` §Гра вдвох |
 | S007 | AI: реакція, рух, ваги ударів, рівні | done | src/ai/aiPlayer.ts | спадкова: `DESIGN.md` §AI, `mechanics.md` §9, §11 |
+| S008 | Навчання: курс з 11 уроків і бібліотека механік (урок / практика) | approved | src/modes/tutorial.ts, src/modes/lessons.ts, src/modes/drillFeeds.ts, src/modes/hitDrill.ts, src/modes/mode.ts, src/ui/menu.ts, src/ui/pauseScreen.ts, src/ui/tutorialProgress.ts, src/main.ts | [S008-tutorial.md](S008-tutorial.md) |

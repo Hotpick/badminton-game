@@ -1,0 +1,273 @@
+import type { Graphics } from 'pixi.js';
+import { COLORS, groundCircle } from '../render/view';
+import { toast } from '../ui/toast';
+import { type TutorialProgress, markLesson, saveProgress } from '../ui/tutorialProgress';
+import { HitDrill, type FeedResult } from './hitDrill';
+import { type Device, type Lesson, LessonRun, lessonAssists, withButtons } from './lessons';
+import { Mode, TouchAction } from './mode';
+
+/** Позначку чи базу вважаємо досягнутою ближче за це (м). */
+const REACH = { marker: 0.45, base: 0.5 };
+
+export interface TutorialOptions {
+  lesson: Lesson;
+  /** Практика: без умов, крок перемикає гравець (S008 §2.7). */
+  practice: boolean;
+  /** Кнопки на екрані (телефон); null — клавіатура/геймпад. */
+  touch: { vibration: boolean } | null;
+  progress: TutorialProgress;
+  /** Урок пройдено — показати, що далі. */
+  onFinish: (lesson: Lesson) => void;
+  /** «До списку уроків» з паузи. */
+  onExitToList: () => void;
+}
+
+/**
+ * Навчання (S008): урок чи практика поверх звичайного тренування з роботом.
+ * Фізика, удари й правила — ті самі, що в грі (S008-I1); урок лише задає подачі, асисти й умову кроку.
+ */
+export class Tutorial implements Mode {
+  readonly title: string;
+  readonly run: LessonRun;
+  readonly pauseActionsEverywhere = true;
+  private readonly drill: HitDrill;
+  private readonly hud: HTMLDivElement;
+  private device: Device;
+  /** Повільний режим: спроби не зараховуються (S008-I3). */
+  private slow = false;
+  /** Урок руху: індекс позначки і куди біжимо зараз. */
+  private marker = 0;
+  private toBase = false;
+  private onChange: () => void = () => {};
+  private readonly onKeyDown = (e: KeyboardEvent) => {
+    if (e.code !== 'Escape' && e.code !== 'KeyM') this.setDevice('kb');
+  };
+
+  constructor(private readonly opts: TutorialOptions) {
+    const { lesson, practice, touch } = opts;
+    this.title = practice ? `Практика · ${lesson.name}` : `Урок ${lesson.id} · ${lesson.name}`;
+    this.run = new LessonRun(lesson, practice);
+    this.drill = new HitDrill(undefined, touch);
+    const a = lessonAssists(lesson, !!touch);
+    this.drill.world.assist[0].autoTiming = a.autoTiming;
+    this.drill.world.assist[0].autoReturn = a.autoReturn;
+    this.drill.autoSplit = a.autoSplit;
+    this.drill.onResult = (r) => this.onResult(r);
+    this.drill.extraOverlay = (g) => this.drawMarkers(g);
+    this.device = touch ? 'touch' : navigator.getGamepads?.().some((p) => p) ? 'pad' : 'kb';
+    this.hud = document.createElement('div');
+    this.hud.id = 'lesson';
+    document.getElementById('stage')!.appendChild(this.hud);
+    window.addEventListener('keydown', this.onKeyDown);
+    this.applyStep();
+  }
+
+  get layer() {
+    return this.drill.layer;
+  }
+
+  setOnChange(fn: () => void): void {
+    this.onChange = fn;
+  }
+
+  onTimeScale(scale: number): void {
+    this.slow = scale < 1;
+    this.renderHud();
+  }
+
+  private setDevice(d: Device): void {
+    if (d === this.device || this.device === 'touch') return;
+    this.device = d;
+    this.renderHud();
+    this.onChange();
+  }
+
+  /** Новий крок (чи той самий заново): подачі, позначки, чистий корт. */
+  private applyStep(): void {
+    this.drill.feeds = this.run.done ? null : this.run.step.feeds;
+    this.marker = 0;
+    this.toBase = false;
+    this.drill.restart();
+    this.renderHud();
+    this.onChange();
+  }
+
+  step(): void {
+    this.drill.step();
+    if (this.device !== 'touch' && navigator.getGamepads?.().some((p) => p && (p.buttons.some((b) => b.pressed) || p.axes.some((x) => Math.abs(x) > 0.5)))) this.setDevice('pad');
+    this.stepMarkers();
+  }
+
+  /** Урок руху: позначка → база → наступна позначка. */
+  private stepMarkers(): void {
+    const markers = this.run.done ? undefined : this.run.step.markers;
+    if (!markers) return;
+    const me = this.drill.world.players[0];
+    const target = this.toBase ? me.base : markers[this.marker];
+    if (Math.hypot(me.pos.x - target.x, me.pos.y - target.y) > (this.toBase ? REACH.base : REACH.marker)) return;
+    if (!this.toBase) {
+      this.toBase = true;
+      this.renderHud();
+      return;
+    }
+    this.toBase = false;
+    this.marker = (this.marker + 1) % markers.length;
+    this.count(true);
+  }
+
+  private onResult(r: FeedResult): void {
+    const c = r.contact;
+    const ok = this.run.judge({ outcome: r.outcome, timing: c && c.timing !== 'none' ? c.timing : null, power: c?.power ?? null, split: r.split });
+    this.count(ok, r.outcome === 'in');
+  }
+
+  private count(ok: boolean, inCourt?: boolean): void {
+    const res = this.run.record(ok, { slow: this.slow, inCourt });
+    if (res === 'step-done') {
+      toast([{ text: 'Крок пройдено', cls: 'ok' }, { text: `Далі: крок ${this.run.stepIndex + 1} з ${this.run.lesson.steps.length}` }], 1600);
+      this.applyStep();
+      return;
+    }
+    if (res === 'lesson-done') {
+      markLesson(this.opts.progress, this.run.lesson.id, 'passed', this.run.finished);
+      saveProgress(this.opts.progress);
+      this.applyStep();
+      this.opts.onFinish(this.run.lesson);
+      return;
+    }
+    this.renderHud();
+    this.onChange();
+  }
+
+  private restartStep(): void {
+    this.run.restartStep();
+    this.applyStep();
+  }
+
+  private nextStep(): void {
+    this.run.goTo(this.run.stepIndex + 1);
+    this.applyStep();
+  }
+
+  render(alpha: number): void {
+    this.drill.render(alpha);
+  }
+
+  private drawMarkers(g: Graphics): void {
+    const markers = this.run.done ? undefined : this.run.step.markers;
+    if (!markers) return;
+    const me = this.drill.world.players[0];
+    markers.forEach((m, i) => {
+      const current = i === this.marker && !this.toBase;
+      groundCircle(g, m.x, m.y, 0.35, 16).stroke({ color: current ? COLORS.predict : 0xffffff, width: 1, alpha: current ? 1 : 0.25, pixelLine: true });
+      if (current) groundCircle(g, m.x, m.y, 0.18, 12).fill({ color: COLORS.predict, alpha: 0.5 });
+    });
+    if (this.toBase) groundCircle(g, me.base.x, me.base.y, 0.5, 20).stroke({ color: COLORS.predict, width: 1, pixelLine: true });
+  }
+
+  // ---------- Текст уроку ----------
+
+  private hint(): string {
+    if (this.run.done) return 'Урок пройдено.';
+    const text = withButtons(this.run.step.hint, this.device, (b) => `<kbd>${b}</kbd>`);
+    if (!this.run.step.markers) return text;
+    return `${text}<br><span class="sub">${this.toBase ? 'Тепер — назад на базу.' : 'Біжи до позначки.'}</span>`;
+  }
+
+  private counter(): string {
+    const r = this.run;
+    if (r.done) return '';
+    if (this.slow) return '<span class="warn">Повільний режим (T): спроби не зараховуються</span>';
+    if (r.practice) {
+      const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '—');
+      const court = r.shots ? ` · у корт ${pct(r.inCourt, r.shots)}` : '';
+      return `${r.step.goal}: ${r.successes} з ${r.attempts} (${pct(r.successes, r.attempts)}) · серія ${r.streak}, рекорд ${r.bestStreak}${court}`;
+    }
+    const of = r.step.of ? ` <span class="sub">з останніх ${r.step.of}</span>` : '';
+    return `${r.step.goal}: <b>${r.have} / ${r.step.need}</b>${of}`;
+  }
+
+  private renderHud(): void {
+    const r = this.run;
+    const steps = r.lesson.steps.length;
+    const where = steps > 1 ? `крок ${r.stepIndex + 1}/${steps}${r.practice ? ` · ${this.device === 'kb' ? '<kbd>F</kbd>' : 'пауза'} — інший крок` : ''}` : '';
+    this.hud.innerHTML = `
+      <div class="t">${this.title}${where ? ` <span class="sub">· ${where}</span>` : ''}</div>
+      <div class="h">${this.hint()}</div>
+      <div class="c">${this.counter()}</div>`;
+  }
+
+  // ---------- Керування й панель ----------
+
+  onKey(e: KeyboardEvent): boolean {
+    if (e.code === 'KeyF' && this.run.practice && this.run.lesson.steps.length > 1) {
+      this.nextStep();
+      return true;
+    }
+    if (e.code === 'KeyR') {
+      this.restartStep();
+      return true;
+    }
+    if (e.code === 'KeyV') return this.drill.onKey(e);
+    return false;
+  }
+
+  touchActions(): TouchAction[] {
+    const steps = this.run.lesson.steps.length;
+    return [
+      { label: 'Почати крок заново', run: () => this.restartStep(), resume: true },
+      ...(this.run.practice && steps > 1 ? [{ label: `Крок ${this.run.stepIndex + 1}/${steps} → наступний`, run: () => this.nextStep(), resume: true }] : []),
+      // resume: інакше пауза знову з'явиться поверх меню.
+      { label: 'До списку уроків', run: () => this.opts.onExitToList(), resume: true },
+    ];
+  }
+
+  panelHtml(): string {
+    const r = this.run;
+    const steps = r.lesson.steps
+      .map((s, i) => {
+        const mark = r.practice ? (i === r.stepIndex ? '›' : '·') : i < r.stepIndex || r.done ? '<span class="ok">✓</span>' : i === r.stepIndex ? '›' : '·';
+        return `<li>${mark} ${withButtons(s.hint, this.device, (b) => `<kbd>${b}</kbd>`)}</li>`;
+      })
+      .join('');
+    const a = this.drill.world.assist[0];
+    const on = (b: boolean) => (b ? '<span class="ok">увімк.</span>' : '<span class="sub">вимк.</span>');
+    return `
+      <p>${r.lesson.summary}</p>
+      <h2>Кроки</h2>
+      <ul class="keys">${steps}</ul>
+      <h2>Асисти уроку</h2>
+      <dl class="stats">
+        <dt>Асист таймінгу</dt><dd>${on(a.autoTiming)}</dd>
+        <dt>Авто-повернення</dt><dd>${on(a.autoReturn)}</dd>
+        <dt>Авто split-step</dt><dd>${on(this.drill.autoSplit)}</dd>
+      </dl>
+      <p class="sub">Лише на час уроку: твої налаштування не змінюються.</p>
+      <h2>Керування</h2>
+      <ul class="keys">
+        ${r.practice && r.lesson.steps.length > 1 ? '<li><kbd>F</kbd> інший крок</li>' : ''}
+        <li><kbd>R</kbd> почати крок заново</li>
+        <li><kbd>Esc</kbd> пауза: там же — до списку уроків</li>
+        <li><kbd>V</kbd> зона досяжності</li>
+      </ul>`;
+  }
+
+  // ---------- Решта — як у тренуванні ----------
+
+  onViewportChange(): void {
+    this.drill.onViewportChange();
+  }
+
+  cameraPoints() {
+    return this.drill.cameraPoints();
+  }
+
+  usesTouch(): boolean {
+    return this.drill.usesTouch();
+  }
+
+  dispose(): void {
+    window.removeEventListener('keydown', this.onKeyDown);
+    this.hud.remove();
+  }
+}

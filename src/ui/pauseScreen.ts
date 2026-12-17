@@ -14,6 +14,8 @@ export class PauseScreen {
       padLost: (index: number) => void;
       /** Дії поточного режиму (кнопки на телефоні замість клавіш). */
       actions: () => TouchAction[];
+      /** Дії режиму видно й на десктопі (навчання). */
+      actionsEverywhere?: () => boolean;
     },
   ) {
     this.el = document.createElement('div');
@@ -29,7 +31,7 @@ export class PauseScreen {
     const actions = this.handlers.actions();
     this.el.innerHTML = `<div class="card">
       <h1>Пауза</h1><p>${reason}</p>
-      <div class="touch-actions">
+      <div class="touch-actions${this.handlers.actionsEverywhere?.() ? ' always' : ''}">
         <button data-a="resume" class="primary">▶ Продовжити</button>
         <button data-a="menu">Меню</button>
         ${actions.map((a, i) => `<button data-i="${i}">${a.label}</button>`).join('')}

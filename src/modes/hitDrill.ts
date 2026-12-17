@@ -3,7 +3,8 @@ import { playShuttleHit } from '../audio/shuttleHit';
 import { GamepadController, MergedController } from '../input/gamepad';
 import { KeyboardController } from '../input/keyboard';
 import { TouchController } from '../input/touch';
-import { Controller, type ShotFamily } from '../input/types';
+import { Controller } from '../input/types';
+import { FEED_MOTION, type Feed } from './drillFeeds';
 import { lookAhead } from '../render/cameraRig';
 import { createNet, drawNet } from '../render/court';
 import { CHARACTER_APPEARANCES } from '../render/characterAppearance';
@@ -13,7 +14,7 @@ import { previewInterception } from '../render/interception';
 import { COLORS, groundCircle, toScreen } from '../render/view';
 import { COURT, SIM_DT } from '../sim/constants';
 import { PLAYER, SplitGrade, gradeSplit, requestSplit } from '../sim/player';
-import { SHOT_NAMES, TimingGrade, type ShotType, lateTag, lowTag, shotCaption, strokeFor } from '../sim/shots';
+import { SHOT_NAMES, TimingGrade, lateTag, lowTag, shotCaption, strokeFor } from '../sim/shots';
 import { newSwing } from '../sim/swing';
 import { SHOT_PRESETS } from '../sim/shotPresets';
 import { solveShot } from '../sim/trajectory';
@@ -26,13 +27,6 @@ import type { PlayerSettings } from '../ui/settings';
 /** Що подає робот. */
 type DrillKind = 'mixed' | 'rear' | 'front' | 'defence' | 'serve';
 
-const FEED_MOTION = {
-  'clear-def': ['clear', 'high'], 'clear-att': ['clear-att', 'high'],
-  'drop-slow': ['drop', 'soft'], 'drop-fast': ['drop-fast', 'soft'],
-  smash: ['smash', 'power'], 'smash-jump': ['smash-jump', 'power'],
-  drive: ['drive', 'flat'], net: ['net-shot', 'soft'], lift: ['lift', 'high'],
-} satisfies Record<string, [ShotType, ShotFamily]>;
-type Feed = keyof typeof FEED_MOTION;
 
 const DRILLS: Record<DrillKind, { name: string; shots: Feed[] }> = {
   mixed: { name: 'Змішаний', shots: ['clear-def', 'clear-att', 'drop-slow', 'drop-fast', 'net', 'lift', 'drive', 'smash'] },
@@ -45,9 +39,9 @@ const DRILL_ORDER: DrillKind[] = ['mixed', 'rear', 'front', 'defence', 'serve'];
 
 type Phase = 'rest' | 'windup' | 'flight' | 'result';
 
-type Outcome = 'in' | 'out' | 'net' | 'missed' | 'whiff';
+export type Outcome = 'in' | 'out' | 'net' | 'missed' | 'whiff';
 
-interface FeedResult {
+export interface FeedResult {
   feed: string;
   outcome: Outcome;
   split: SplitGrade;
@@ -120,6 +114,16 @@ export class HitDrill implements Mode {
   private whiffed = false;
   private landingMark: { x: number; y: number; color: number } | null = null;
 
+  /**
+   * Подачі замість вправи (`drill`): навчання задає свої. null — робот не подає (урок руху).
+   * undefined — як у вправі.
+   */
+  feeds: Feed[] | null | undefined = undefined;
+  /** Після кожної подачі: що вийшло (навчання рахує спроби). */
+  onResult: (r: FeedResult) => void = () => {};
+  /** Додаткова розмітка на підлозі (позначки уроку). */
+  extraOverlay: (g: Graphics) => void = () => {};
+
   last: FeedResult | null = null;
   readonly totals = { feeds: 0, returnedIn: 0, streak: 0, best: 0, perfect: 0, qualitySum: 0, contacts: 0 };
 
@@ -187,7 +191,7 @@ export class HitDrill implements Mode {
 
     switch (this.phase) {
       case 'rest':
-        if (this.phaseTime >= this.rest) this.prepare();
+        if (this.phaseTime >= this.rest && this.feeds !== null) this.prepare();
         break;
       case 'windup':
         if (this.autoSplit && !this.autoSplitDone && this.phaseTime >= WINDUP - 0.2) {
@@ -218,7 +222,8 @@ export class HitDrill implements Mode {
       this.phaseTime = -1e9; // чекає, доки гравець подасть
       return;
     }
-    const shots = DRILLS[this.drill].shots;
+    if (this.feeds === null) return;
+    const shots = this.feeds ?? DRILLS[this.drill].shots;
     this.currentFeed = shots[Math.floor(Math.random() * shots.length)];
     const p = SHOT_PRESETS.find((s) => s.id === this.currentFeed)!;
     const robot = this.world.players[1];
@@ -264,7 +269,16 @@ export class HitDrill implements Mode {
     const color = outcome === 'in' ? COLORS.in : outcome === 'net' ? COLORS.netHit : COLORS.out;
     this.landingMark = { x: pos.x, y: pos.y, color };
     this.setPhase('result');
+    this.onResult(this.last);
     this.onChange();
+  }
+
+  /** Почати з чистого аркуша: прибрати волан і зачекати паузу перед наступною подачею. */
+  restart(): void {
+    this.world.server = null;
+    this.world.shuttle.phase = 'idle';
+    this.landingMark = null;
+    this.setPhase('rest');
   }
 
   // Робот запускає волан напряму, тому анімуємо його замах на копії стану.
@@ -318,6 +332,7 @@ export class HitDrill implements Mode {
       this.hud.rect(Math.round(f.x) - 6, Math.round(f.y), 12, 2).fill({ color: 0x000000, alpha: 0.5 });
       this.hud.rect(Math.round(f.x) - 6, Math.round(f.y), w, 2).fill(COLORS.predict);
     }
+    this.extraOverlay(g);
     if (this.landingMark) {
       groundCircle(g, this.landingMark.x, this.landingMark.y, 0.18, 12).stroke({ color: this.landingMark.color, width: 1, pixelLine: true });
     }
@@ -354,9 +369,7 @@ export class HitDrill implements Mode {
       case 'KeyF': {
         const i = DRILL_ORDER.indexOf(this.drill);
         this.drill = DRILL_ORDER[(i + 1) % DRILL_ORDER.length];
-        this.world.server = null;
-        this.world.shuttle.phase = 'idle';
-        this.setPhase('rest');
+        this.restart();
         this.onChange();
         return true;
       }

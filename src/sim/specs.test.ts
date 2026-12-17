@@ -29,7 +29,16 @@ function invariants(text: string) {
 }
 
 const defined = new Map<string, boolean>();
-for (const [p, text] of Object.entries(docs)) if (specFiles.includes(base(p))) for (const [id, manual] of invariants(text)) defined.set(id, manual);
+/** Invariants of a `planned` spec: no code yet, so no test is required. */
+const planned = new Set<string>();
+for (const [p, text] of Object.entries(docs)) {
+  if (!specFiles.includes(base(p))) continue;
+  const isPlanned = rows.find((r) => r.spec.includes(`(${base(p)})`))?.status === 'planned';
+  for (const [id, manual] of invariants(text)) {
+    defined.set(id, manual);
+    if (isPlanned) planned.add(id);
+  }
+}
 const used = new Set(Object.values(tests).flatMap((t) => t.match(ID) ?? []));
 
 describe('spec registry', () => {
@@ -59,7 +68,7 @@ describe('spec registry', () => {
   });
 
   it('every invariant without (manual) has a test with its id', () => {
-    const missing = [...defined].filter(([id, manual]) => !manual && !used.has(id)).map(([id]) => id);
+    const missing = [...defined].filter(([id, manual]) => !manual && !planned.has(id) && !used.has(id)).map(([id]) => id);
     expect(missing).toEqual([]);
   });
 

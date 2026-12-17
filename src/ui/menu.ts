@@ -3,18 +3,21 @@ import { SCORING, ScoringSystem } from '../sim/rules';
 import { athleteRendering } from '../render/athleteRendering';
 import { IS_TOUCH, connectedPads, touchControlsOn } from './device';
 import { PlayerSettings, Settings, loadSettings, saveSettings } from './settings';
+import { LESSONS, type Lesson, isReady, lessonById } from '../modes/lessons';
+import { lessonProgress, loadProgress, nextLessonId, resetProgress, saveProgress } from './tutorialProgress';
 
 export type MenuChoice =
   | { kind: 'match-ai'; system: ScoringSystem; level: AiLevelId }
   | { kind: 'ai-vs-ai'; system: ScoringSystem; p1: AiLevelId; p2: AiLevelId }
   | { kind: 'match-2p'; system: ScoringSystem; pads: number[] }
   | { kind: 'hit-drill' }
-  | { kind: 'shot-lab' };
+  | { kind: 'shot-lab' }
+  | { kind: 'lesson'; lesson: number; practice: boolean };
 
 export { connectedPads };
 
 /** Екрани меню. Головний — лише вибір, куди йти; параметри — на екрані конкретного режиму. */
-type Screen = 'main' | 'vs-ai' | 'two-p' | 'practice' | 'ai-vs-ai' | 'settings';
+type Screen = 'main' | 'vs-ai' | 'two-p' | 'practice' | 'ai-vs-ai' | 'settings' | 'first-run' | 'tutorial' | 'lesson' | 'lesson-done' | 'reset';
 
 type Item =
   /** Підзаголовок групи — не вибирається. */
@@ -34,7 +37,14 @@ const TITLES: Record<Screen, string> = {
   practice: 'Практика',
   'ai-vs-ai': 'AI проти AI',
   settings: 'Налаштування',
+  'first-run': 'Вперше граєш?',
+  tutorial: 'Навчання',
+  lesson: 'Урок',
+  'lesson-done': 'Урок пройдено',
+  reset: 'Скинути прогрес?',
 };
+
+const STATUS_MARK = { new: '<span class="mark">·</span>', skipped: '<span class="mark warn">↷</span>', passed: '<span class="mark ok">✓</span>' };
 
 function cycle<T>(list: readonly T[], cur: T, d: 1 | -1): T {
   return list[(list.indexOf(cur) + d + list.length) % list.length];
@@ -56,6 +66,10 @@ export class Menu {
   /** Звідки прийшли: екран і вибраний на ньому рядок — щоб «Назад» повертав туди ж. */
   private stack: { screen: Screen; index: number }[] = [];
   readonly settings: Settings = loadSettings();
+  /** Прогрес навчання (S008); режим навчання пише в цей самий об'єкт. */
+  readonly progress = loadProgress();
+  /** Урок, відкритий на екрані «Урок» чи щойно пройдений. */
+  private lessonId = 1;
   open = false;
   /** Меню відкрито посеред гри — є куди повертатися (на телефоні немає клавіші M). */
   private resumable = false;
@@ -210,7 +224,133 @@ export class Menu {
         ];
       case 'settings':
         return this.settingsItems();
+      case 'first-run':
+        return [
+          { kind: 'action', label: 'Навчання', primary: true, focus: true, hint: 'Короткі уроки: рух, удари, таймінг — і в матч', act: () => this.answerFirstRun('tutorial') },
+          { kind: 'action', label: 'Одразу в гру', hint: 'Навчання завжди є в меню', act: () => this.answerFirstRun('play') },
+        ];
+      case 'tutorial':
+        return this.tutorialItems();
+      case 'lesson':
+        return this.lessonItems();
+      case 'lesson-done':
+        return this.lessonDoneItems();
+      case 'reset':
+        return [
+          { kind: 'action', label: 'Так, скинути', hint: 'Усі уроки знову стануть непройденими', act: () => { resetProgress(this.progress); saveProgress(this.progress); this.back(); } },
+          { kind: 'action', label: '← Ні, назад', focus: true, act: () => this.back() },
+        ];
     }
+  }
+
+  private title(screen: Screen): string {
+    if (screen === 'lesson') return `Урок ${this.lessonId}`;
+    return TITLES[screen];
+  }
+
+  // ---------- Навчання ----------
+
+  private answerFirstRun(answer: 'tutorial' | 'play'): void {
+    this.progress.firstRun = answer;
+    saveProgress(this.progress);
+    if (answer === 'tutorial') this.pick({ kind: 'lesson', lesson: LESSONS[0].id, practice: false });
+    else this.openAt('main', []);
+  }
+
+  private lessonLabel(l: Lesson): string {
+    return `${STATUS_MARK[lessonProgress(this.progress, l.id).status]} ${l.id}. ${l.name}`;
+  }
+
+  private nextLesson(): Lesson | undefined {
+    const id = nextLessonId(this.progress, LESSONS.map((l) => l.id));
+    return id === null ? undefined : lessonById(id);
+  }
+
+  private tutorialItems(): Item[] {
+    const next = this.nextLesson();
+    const cont: Item = !next
+      ? { kind: 'action', label: 'Курс пройдено', disabled: true, hint: 'Будь-який урок можна пройти ще раз', act: () => {} }
+      : isReady(next)
+        ? { kind: 'action', label: `Продовжити курс: Урок ${next.id} · ${next.name}`, primary: true, focus: true, hint: next.summary, act: () => this.pick({ kind: 'lesson', lesson: next.id, practice: false }) }
+        : { kind: 'action', label: `Урок ${next.id} · ${next.name}`, disabled: true, hint: "З'явиться згодом", act: () => {} };
+    const lesson = (l: Lesson): Item => ({
+      kind: 'action',
+      label: this.lessonLabel(l),
+      sub: isReady(l),
+      disabled: !isReady(l),
+      hint: isReady(l) ? l.summary : "З'явиться згодом",
+      act: () => {
+        this.lessonId = l.id;
+        this.go('lesson');
+      },
+    });
+    return [
+      cont,
+      { kind: 'head', label: 'Основи' },
+      ...LESSONS.filter((l) => l.group === 'basics').map(lesson),
+      { kind: 'head', label: 'Просунуті' },
+      ...LESSONS.filter((l) => l.group === 'advanced').map(lesson),
+      { kind: 'action', label: 'Скинути прогрес', sub: true, hint: 'Почати курс спочатку', act: () => this.go('reset') },
+      this.backItem(),
+    ];
+  }
+
+  private lessonItems(): Item[] {
+    const l = lessonById(this.lessonId)!;
+    const p = lessonProgress(this.progress, l.id);
+    const best = p.best.length
+      ? ` Найкраще: ${p.best.map((n, i) => `крок ${i + 1} — ${n ?? '—'} спроб`).join(', ')}.`
+      : '';
+    const status = { new: 'Ще не пройдено.', skipped: 'Пропущено.', passed: 'Пройдено.' }[p.status];
+    return [
+      { kind: 'head', label: l.name },
+      { kind: 'action', label: 'Урок', primary: true, focus: true, hint: `${l.summary} ${status}${best}`, act: () => this.pick({ kind: 'lesson', lesson: l.id, practice: false }) },
+      { kind: 'action', label: 'Практика', hint: 'Без умов: робот подає, ти тренуєшся, видно статистику', act: () => this.pick({ kind: 'lesson', lesson: l.id, practice: true }) },
+      this.backItem(),
+    ];
+  }
+
+  private lessonDoneItems(): Item[] {
+    const l = lessonById(this.lessonId)!;
+    const next = this.nextLesson();
+    return [
+      { kind: 'head', label: `${l.id}. ${l.name} ✓` },
+      ...(next && isReady(next)
+        ? [{ kind: 'action' as const, label: `Далі: Урок ${next.id} · ${next.name}`, primary: true, focus: true, hint: next.summary, act: () => this.pick({ kind: 'lesson', lesson: next.id, practice: false }) }]
+        : []),
+      { kind: 'action', label: 'Ще раз', hint: 'Пройти цей урок знову', act: () => this.pick({ kind: 'lesson', lesson: l.id, practice: false }) },
+      { kind: 'action', label: 'Практика', hint: 'Без умов: робот подає, ти тренуєшся, видно статистику', act: () => this.pick({ kind: 'lesson', lesson: l.id, practice: true }) },
+      { kind: 'action', label: 'До списку уроків', act: () => this.openAt('tutorial', [{ screen: 'main', index: 0 }]) },
+    ];
+  }
+
+  /** Відкрити меню на екрані `screen`; `stack` — куди веде «Назад». */
+  private openAt(screen: Screen, stack: { screen: Screen; index: number }[], resumable = this.resumable): void {
+    this.open = true;
+    this.resumable = resumable;
+    this.screen = screen;
+    this.stack = stack;
+    this.index = this.firstFocus();
+    this.render();
+    this.el.classList.add('show');
+  }
+
+  /** Перший запуск: «Вперше граєш?». Повертає false, якщо вже питали. */
+  showFirstRun(): boolean {
+    if (this.progress.firstRun !== null) return false;
+    this.openAt('first-run', [], false);
+    return true;
+  }
+
+  /** Список уроків (з паузи посеред уроку — `resumable`). */
+  showTutorial(resumable = false): void {
+    this.openAt('tutorial', [{ screen: 'main', index: 0 }], resumable);
+  }
+
+  /** Урок щойно пройдено: що далі. */
+  showLessonDone(id: number): void {
+    this.lessonId = id;
+    this.openAt('lesson-done', [{ screen: 'main', index: 0 }, { screen: 'tutorial', index: 0 }], false);
   }
 
   private mainItems(): Item[] {
@@ -218,6 +358,7 @@ export class Menu {
     const resume: Item[] = this.resumable ? [{ kind: 'action', label: 'Продовжити гру', primary: true, act: () => this.resume() }] : [];
     return [
       ...resume,
+      { kind: 'action', label: 'Навчання', sub: true, hint: 'Уроки для новачків і практика окремих механік', act: () => this.go('tutorial') },
       { kind: 'action', label: 'Матч проти AI', sub: true, hint: `Суперник і рахунок — на наступному екрані`, act: () => this.go('vs-ai') },
       {
         kind: 'action',
@@ -312,13 +453,7 @@ export class Menu {
   }
 
   show(resumable = false): void {
-    this.open = true;
-    this.resumable = resumable;
-    this.screen = 'main';
-    this.stack = [];
-    this.index = this.firstFocus();
-    this.render();
-    this.el.classList.add('show');
+    this.openAt('main', [], resumable);
   }
 
   hide(): void {
@@ -348,7 +483,7 @@ export class Menu {
     const desc = sel && sel.kind !== 'head' && !sel.disabled ? (sel.hint ?? '') : '';
     this.el.innerHTML = `
       <div class="card">
-        <h1>${this.stack.length ? `<span class="crumb">${TITLES[this.stack[this.stack.length - 1].screen]} ›</span> ` : ''}${TITLES[this.screen]}</h1>
+        <h1>${this.stack.length ? `<span class="crumb">${this.title(this.stack[this.stack.length - 1].screen)} ›</span> ` : ''}${this.title(this.screen)}</h1>
         <ul>${items.map(row).join('')}</ul>
         <p class="desc">${desc}</p>
         <p class="foot"><kbd>↑</kbd><kbd>↓</kbd> вибір · <kbd>←</kbd><kbd>→</kbd> змінити · <kbd>Enter</kbd>/A — ок · <kbd>Esc</kbd>/B — назад</p>

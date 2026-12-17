@@ -47,6 +47,21 @@ dl.stats dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; 
   75% { opacity: 1; }
   100% { opacity: 0; transform: translateY(-6px); }
 }
+#lesson {
+  position: absolute; top: 10px; left: 10px; max-width: min(400px, calc(100% - 20px)); padding: 8px 11px; pointer-events: none;
+  background: rgba(16, 23, 29, .84); border: 1px solid #2a3a46; border-radius: 5px;
+}
+#lesson .t { font-weight: 700; letter-spacing: .04em; }
+#lesson .h { margin-top: 4px; }
+#lesson .c { margin-top: 5px; color: var(--muted); }
+#lesson .c:empty { display: none; }
+#lesson .c b { color: var(--accent); }
+#lesson kbd { color: var(--accent); font-family: inherit; }
+#lesson .sub { color: var(--muted); }
+.menu-open #lesson { display: none; }
+#menu li .mark { display: inline-block; width: 1.2em; color: var(--muted); }
+#menu li .mark.ok { color: var(--ok); }
+#menu li .mark.warn { color: var(--accent); }
 #scoreboard {
   position: absolute; top: 10px; left: 10px; background: rgba(10, 16, 21, .82); border: 1px solid #2a3a46;
   border-radius: 4px; padding: 6px 8px; font-size: 13px; min-width: 170px; pointer-events: none;
@@ -62,7 +77,7 @@ dl.stats dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; 
 #scoreboard .sys { color: var(--muted); font-size: 11px; margin-top: 3px; }
 #menu { position: absolute; inset: 0; display: none; place-items: center; background: rgba(8, 12, 16, .72); }
 #menu.show { display: grid; }
-#menu .card { background: var(--panel); border: 1px solid #2a3a46; border-radius: 6px; padding: 18px 20px; width: min(420px, 92%); }
+#menu .card { background: var(--panel); border: 1px solid #2a3a46; border-radius: 6px; padding: 18px 20px; width: min(420px, 92%); max-height: calc(100% - 24px); overflow-y: auto; }
 #menu h1 { margin: 0 0 12px; font-size: 20px; letter-spacing: .08em; text-transform: uppercase; }
 #menu h1 .crumb { color: var(--muted); font-size: 12px; letter-spacing: .06em; vertical-align: middle; }
 #menu ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
@@ -100,10 +115,11 @@ dl.stats dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; 
 .mobile #panel { display: none; }
 .touch #stage canvas { cursor: default; }
 .touch .foot, .touch #panel > .sub, .touch #panel .keys { display: none; }
+.mobile #lesson { top: 8px; left: 8px; max-width: calc(100% - 66px); font-size: 12px; padding: 6px 8px; }
 .mobile #scoreboard { top: 8px; left: 8px; padding: 5px 7px; font-size: 12px; min-width: 150px; max-width: calc(100% - 66px); }
 
 /* Пауза: кнопки замість клавіш — згори; знизу — панель режиму (статистика, удари лабораторії). */
-.mobile .touch-actions { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.mobile .touch-actions, .touch-actions.always { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
 .touch-actions button {
   all: unset; cursor: pointer; padding: 10px 14px; border-radius: 6px; background: #22303b; color: var(--ink); text-align: center;
   font-size: 14px; -webkit-tap-highlight-color: transparent;

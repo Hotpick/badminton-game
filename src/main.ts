@@ -6,6 +6,8 @@ import { HitDrill } from './modes/hitDrill';
 import { Mode } from './modes/mode';
 import { ShotLab } from './modes/shotLab';
 import { MatchMode } from './modes/match';
+import { Tutorial } from './modes/tutorial';
+import { lessonById } from './modes/lessons';
 import { Menu, MenuChoice, connectedPads } from './ui/menu';
 import { PauseScreen } from './ui/pauseScreen';
 import { createCourt } from './render/court';
@@ -90,6 +92,7 @@ function setMode(next: Mode): void {
   mode = next;
   world.addChild(mode.layer);
   mode.setOnChange(queuePanel);
+  mode.onTimeScale?.(loop.timeScale);
   renderPanel();
 }
 
@@ -117,8 +120,28 @@ function fromMenu(c: MenuChoice): void {
     case 'shot-lab':
       setMode(new ShotLab());
       break;
+    case 'lesson':
+      setMode(newTutorial(c.lesson, c.practice));
+      break;
   }
   setPaused(false);
+}
+
+function newTutorial(id: number, practice: boolean): Tutorial {
+  return new Tutorial({
+    lesson: lessonById(id)!,
+    practice,
+    touch: touchControlsOn(menu.settings) ? menu.settings : null,
+    progress: menu.progress,
+    onFinish: (l) => {
+      pause.hide();
+      menu.showLessonDone(l.id);
+    },
+    onExitToList: () => {
+      pause.hide();
+      menu.showTutorial(true);
+    },
+  });
 }
 
 const menu = new Menu(fromMenu, () => setPaused(false));
@@ -145,6 +168,7 @@ const pause = new PauseScreen({
   },
   openMenu: toggleMenu,
   actions: () => mode?.touchActions?.() ?? [],
+  actionsEverywhere: () => !!mode?.pauseActionsEverywhere,
   padLost: (i) => {
     if (!menu.open && mode?.usesPad?.(i)) setPaused(true, `Геймпад ${i + 1} відключився — підключи його й натисни Start`);
   },
@@ -212,6 +236,7 @@ window.addEventListener('keydown', (e) => {
   switch (e.code) {
     case 'KeyT':
       loop.timeScale = loop.timeScale === 1 ? 0.2 : 1;
+      mode?.onTimeScale?.(loop.timeScale);
       renderPanel();
       return;
     case 'KeyP':
@@ -247,7 +272,7 @@ function queuePanel(): void {
 }
 
 setMode(newDrill());
-menu.show();
+if (!menu.showFirstRun()) menu.show();
 if (IS_TOUCH) {
   // Без цього iOS прокручує/масштабує сторінку від дотиків до корту.
   app.canvas.style.touchAction = 'none';
