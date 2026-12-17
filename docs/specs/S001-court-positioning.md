@@ -179,7 +179,7 @@ Measure after **every** stage with the audit (§2), plus the level matchups from
 | Metric | Now | Target |
 |---|---|---|
 | Overhead contacts after a lift on a receiver who was in front | 55–81% | ≤ 50% |
-| Median wait under a rear-court shot (clear) | ~1.0 s | ~0.3–0.5 s |
+| Median wait under a high clear | ~1.0 s | **~1 s, keep it** (decided after E3): the high clear is the shot that buys time; attacking clears and lifts are what make players late |
 | Winners by zone (from where, to where) | not measured | each zone produces winners |
 | Gap between AI levels | Medium beats Easy 98/120 | keep the order and a clear gap |
 
@@ -316,3 +316,5 @@ Each one has a test whose name carries its id, unless marked `(manual)`.
   Invariants I11–I13 added.
 - 2026-12-17 — §3.5 now records how E3 was built (`outOfPosition`, `CHOOSE_LEAD`, no punishing
   above the net or from push height, return discipline). Invariants I14–I15 added.
+- 2026-12-17 — User's decision: the wait under a high clear stays about 1 s (§5 target was 0.3–0.5 s).
+  The high clear buys time; lateness comes from attacking clears and lifts (E3).
