@@ -8,7 +8,10 @@ import { AthletePose, type Pose } from '../render/athletePose';
 
 export const FRAME_RATE = 60;
 const ticksPerFrame = SIM_HZ / FRAME_RATE;
-export const CLIPS = { idle: 104, ready: 104, run: 102, lunge: 60, smash: 66, backhand: 66, serve: 66 };
+export const CLIPS = {
+  idle: 104, ready: 104, run: 102, lunge: 60, 'forward-lunge': 60, 'side-lunge': 60,
+  smash: 66, 'jump-smash': 78, backhand: 66, serve: 66,
+};
 export type Animation = keyof typeof CLIPS;
 
 export interface ClipFrame {
@@ -18,15 +21,23 @@ export interface ClipFrame {
 
 const strokes = {
   smash: { family: 'power', shot: 'smash', x: 0.47, z: 2.42 },
+  'jump-smash': { family: 'power', shot: 'smash-jump', x: 0.47, z: 2.8 },
   backhand: { family: 'high', shot: 'clear', x: -0.78, z: 2.16 },
   serve: { family: 'soft', shot: 'serve-short', x: 0.24, z: 0.97 },
 } as const;
+
+const lungeDirections = {
+  lunge: { x: 0.8, y: -0.6 },
+  'forward-lunge': { x: 0, y: -1 },
+  'side-lunge': { x: 1, y: 0 },
+};
 
 export function buildClip(animation: Animation): ClipFrame[] {
   const rig = new AthletePose();
   const player = createPlayer(1);
   const input = emptyInput();
   const stroke = animation in strokes ? strokes[animation as keyof typeof strokes] : null;
+  const lunge = animation in lungeDirections ? lungeDirections[animation as keyof typeof lungeDirections] : null;
   if (animation === 'backhand') player.pos.y = 5.2;
   if (animation === 'run') player.pos.y = 4.7;
   player.prevPos = { ...player.pos };
@@ -39,8 +50,9 @@ export function buildClip(animation: Animation): ClipFrame[] {
   for (let tick = 0; tick < CLIPS[animation] * ticksPerFrame; tick++) {
     if (tick > 0) {
       input.move = animation === 'run' && tick < 127 ? { x: 0.25, y: -0.96 }
-        : animation === 'lunge' && tick === 15 ? { x: 0.8, y: -0.6 } : { x: 0, y: 0 };
-      input.lungePressed = animation === 'lunge' && tick === 15;
+        : lunge && tick === 15 ? lunge : { x: 0, y: 0 };
+      input.lungePressed = lunge !== null && tick === 15;
+      input.explosivePressed = animation === 'jump-smash' && tick === 16;
       stepPlayer(player, input, { autoReturn: false });
     }
     if (stroke && impact) {
