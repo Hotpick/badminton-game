@@ -1,4 +1,5 @@
 import { Container, Graphics } from 'pixi.js';
+import { playShuttleHit } from '../audio/shuttleHit';
 import { GamepadController, MergedController } from '../input/gamepad';
 import { KeyboardController } from '../input/keyboard';
 import { TouchController } from '../input/touch';
@@ -169,6 +170,7 @@ export class HitDrill implements Mode {
     for (const e of this.world.drainEvents()) {
       if (e.type === 'contact') this.shuttleView.hit(e.shot);
       if (e.type === 'contact' && e.side === 1) {
+        if (!this.world.serveInFlight) playShuttleHit(e.speed, e.shot);
         this.playerView.strike(this.world.players[0], e.contact, e.shot);
         this.contact = e;
         const t = TIMING_LABEL[e.timing];

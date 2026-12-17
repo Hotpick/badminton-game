@@ -7,6 +7,7 @@ import { PlayerView } from '../render/playerView';
 import type { ShuttleView } from '../render/shuttleView';
 import { COLORS, groundCircle, toScreen } from '../render/view';
 import type { LabRally } from './labRally';
+import { playShuttleHit } from '../audio/shuttleHit';
 
 /** Плече + рука + ракетка (м): далі обід дістає лише «розтягнута» рука. */
 export const ARM_AND_RACKET = 0.664 + 0.538;
@@ -102,17 +103,22 @@ export class LabPlayback {
 
   private advance(by: number): void {
     const c = this.rally.contactStep;
-    const next = Math.min(this.last, this.t + by);
-    if (this.autoStop && !this.stopped && this.t < c && next >= c) {
-      this.t = c;
+    const before = this.t;
+    let next = Math.min(this.last, before + by);
+    if (this.autoStop && !this.stopped && before < c && next >= c) {
+      next = c;
       this.stopped = true;
       this.paused = true;
-      this.onEvent();
-      return;
     }
-    const before = this.t;
     this.t = next;
-    if (this.rally.events.some((e) => e.step > before && e.step <= next)) this.onEvent();
+    let crossedEvent = false;
+    for (const e of this.rally.events) {
+      if (e.step <= before || e.step > next) continue;
+      crossedEvent = true;
+      if (e.kind === 'contact' && this.rally.robot) playShuttleHit(this.rally.outSpeed, this.rally.shot);
+      if (e.kind === 'p2-contact' && e.speed !== undefined && e.shot) playShuttleHit(e.speed, e.shot);
+    }
+    if (crossedEvent) this.onEvent();
   }
 
   render(alpha: number): void {

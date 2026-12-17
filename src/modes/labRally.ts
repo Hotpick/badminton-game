@@ -49,6 +49,7 @@ export interface LabEvent {
   kind: 'feed' | 'contact' | 'p2-contact' | 'body' | 'land';
   pos?: Vec3;
   shot?: ShotType;
+  speed?: number;
 }
 
 export interface LabRally {
@@ -588,7 +589,7 @@ export function buildLabRally(opts: LabOptions): LabRally {
           events.push({ step: i, kind: 'body', pos: clone(e.pos) });
         } else if (e.type === 'contact' && e.side === -1) {
           bodyVerdict = body ? 'body-then-contact' : (bodyVerdict ?? 'returned');
-          events.push({ step: i, kind: 'p2-contact', pos: clone(e.contact), shot: e.shot });
+          events.push({ step: i, kind: 'p2-contact', pos: clone(e.contact), shot: e.shot, speed: e.speed });
         } else if (e.type === 'land') {
           bodyVerdict ??= 'missed';
           events.push({ step: i, kind: 'land', pos: clone(e.pos) });

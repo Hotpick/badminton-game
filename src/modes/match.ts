@@ -1,4 +1,5 @@
 import { Container, Graphics } from 'pixi.js';
+import { playShuttleHit } from '../audio/shuttleHit';
 import { AI_LEVELS, AiLevelId, AiPlayer } from '../ai/aiPlayer';
 import { GamepadController, MergedController } from '../input/gamepad';
 import { KeyboardController } from '../input/keyboard';
@@ -197,6 +198,7 @@ export class MatchMode implements Mode {
 
     for (const e of this.world.drainEvents()) {
       if (e.type === 'contact') {
+        if (!this.world.serveInFlight) playShuttleHit(e.speed, e.shot);
         const id = idOf(e.side);
         this.views[id].strike(this.world.players[id], e.contact, e.shot);
         this.shuttleView.hit(e.shot);

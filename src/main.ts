@@ -12,6 +12,10 @@ import { CAMERA, COLORS, VIEW_H, VIEW_W, setViewport, toGround } from './render/
 import { FixedLoop } from './sim/loop';
 import { IS_TOUCH, isMobileLayout, landscapeQuery, syncUiClasses, touchControlsOn } from './ui/device';
 import { touchPad } from './input/touch';
+import { unlockShuttleAudio } from './audio/shuttleHit';
+
+window.addEventListener('pointerup', unlockShuttleAudio, { capture: true });
+window.addEventListener('keydown', unlockShuttleAudio, { capture: true });
 
 TextureSource.defaultOptions.scaleMode = 'nearest';
 
