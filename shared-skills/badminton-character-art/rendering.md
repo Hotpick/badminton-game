@@ -1,0 +1,21 @@
+# Procedural rendering
+
+## Projection and layers
+
+- `src/entry.ts` loads Character Lab on the dev-only `/character-lab` route. The game path runs `src/main.ts` and `FixedLoop`, which advances simulation and supplies render interpolation. Match, hit drill, and scripted Shot Lab playback use `PlayerView`. It owns one `AthletePose`, body Graphics, ground Graphics, and visual effects.
+- In `view.ts`, world X runs across the court, Y runs along it with +Y toward the rear camera on P1's side, and Z is up. `toScreen` projects by camera depth and `pxPerMeter` decreases with depth. `CameraRig` subsequently scales the world container around a lower-screen anchor to fit high shuttle flights. Use `unproject` before ground picking during that zoom. Test art at both ends of the court and during zoom-out.
+- `paintAthlete` accepts an optional `AthleteCamera` with `project`, `depth`, `scaleAt`, and optional orbit. In gameplay P1 is drawn from behind and P2 from the front with yaw-based profile detail. Character Lab uses an inclined orthographic orbit at 26 pixels per metre and scales its figure container for inspection. Keep geometry compatible with both paths. Preserve the existing viewport, antialiasing, and pixel scaling conventions.
+- Whole players use world-Y sibling ordering through `PlayerView.container.zIndex`, with ground shadows and guides on a lower layer. Within one body Graphics, draw order is command order. The painter draws legs far to near by foot depth, sorts arms with an elbow/hand depth estimate against chest depth, and places the racket behind or in front by mean grip/head depth. Preserve the racket grip overlap when changing order. Inspect consecutive frames at depth crossings, especially crossed legs, a wrist across the chest, and a racket passing behind the head. Prefer a deterministic tie break and a local part split if demonstrated necessary.
+
+## Shape construction
+
+- Build the silhouette from projected anchors using the existing `axis`, `mix`, `polygon`, `tube`, `ellipse`, and `limb` helpers. Vertices snap to half an internal pixel and most widths use `max(0.65, ppm / 26)`. Keep continuous working coordinates until the existing snap. Inspect far-court rounding before altering the width floor or adding thin bands.
+- Shape the upper and lower parts as tapered silhouettes with overlap centered on the joint. Carry one midtone through the bend and break the shade on the compressed side. Merge the exposed silhouette edge where the two pieces meet so an internal ink ring does not read as a hinge. Check straight, sharply bent, and foreshortened joints. Give collapsed projected axes and unstable normals a consistent fallback.
+- Construct the jersey cross-section transverse to the projected spine. It must remain stable when shoulders project nearly vertically in a lunge. Anchor the shoe geometry in world space using `toeDirL/R`, lift and heel channels, then project. Keep the racket centered on `racketHead` even when its shaft points toward the camera. Preserve enough rim area to identify it at a distance.
+- Use PixiJS v8 Graphics shape calls followed by `fill` or `stroke`. Keep using the shared painter across both cameras so Lab improvements carry into gameplay.
+
+## Cost of a visual change
+
+`PlayerView` reuses Graphics instances, but `clear()` and drawing new geometry each frame still rebuild tessellated geometry. For added detail, first simplify contours and reuse projected anchors or palette ramps within the draw. Keep material patches grouped and reduce tiny shapes on parts that fall below a readable pixel footprint. Verify that detail changes during camera zoom do not flicker.
+
+Profile comparable two-athlete gameplay if geometry, sorting, or draw calls grow materially. Hold viewport, browser, scenario, and timing constant. Compare frame time and inspect scripting, allocations, and rendering costs. Prefer fewer transient arrays, fewer repeated projections, and fewer shapes when measurements justify the change. Reuse transforms or stable contexts for truly invariant geometry where it preserves draw order. Keep frame-dependent limbs and shadows live. Avoid turning a small art change into a new renderer, adding per-part filters, or caching animated bodies each frame.
