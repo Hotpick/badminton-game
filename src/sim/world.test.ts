@@ -7,6 +7,7 @@ import { AI_LEVELS, AiPlayer, bestContact } from '../ai/aiPlayer';
 import { solveAngleForSpeed, solveForApex } from './trajectory';
 import { v3 } from './vec3';
 import { AUTO_LUNGE, TELL, World } from './world';
+import { BASE_DEPTH } from './shots';
 
 describe('world', () => {
   /** Кліар на гравця, що стоїть; відпуск «Високого» на `offset` с від найзручнішого моменту. */
@@ -105,7 +106,7 @@ describe('world', () => {
       if (settled !== null) p.settled = settled;
       w.step([input, null]);
       const c = w.drainEvents().find((e) => e.type === 'contact');
-      if (c?.type === 'contact') return { c, shotRecovery: p.shotRecovery };
+      if (c?.type === 'contact') return { c, shotRecovery: p.shotRecovery, base: { ...p.base } };
     }
     return null;
   }
@@ -116,6 +117,8 @@ describe('world', () => {
     expect(ready.c.intended).toBe('smash');
     expect(ready.c.readiness).toBe(1);
     expect(ready.shotRecovery).toBeGreaterThan(0);
+    // База після власного смешу — трохи вперед від центру.
+    expect(ready.base.y).toBeCloseTo(BASE_DEPTH.smash, 5);
     const late = smashWhenSettled(0.12)!;
     expect(late.c.shot).toBe('smash-half');
     expect(late.c.intended).toBe('smash');

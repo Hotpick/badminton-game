@@ -145,6 +145,13 @@ describe('assist', () => {
     for (let t = 0; t < 3; t += SIM_DT) stepPlayer(p, emptyInput(), { autoReturn: true });
     expect(Math.hypot(p.pos.x, p.pos.y - PLAYER.baseDepth)).toBeLessThan(0.2);
   });
+
+  it('auto-return goes to the current base, not the fixed centre', () => {
+    const p = createPlayer(1);
+    p.base = { x: -0.5, y: 2.6 };
+    for (let t = 0; t < 3; t += SIM_DT) stepPlayer(p, emptyInput(), { autoReturn: true });
+    expect(Math.hypot(p.pos.x + 0.5, p.pos.y - 2.6)).toBeLessThan(0.2);
+  });
 });
 
 describe('readiness and recovery after a shot (docs/court-positioning.md)', () => {

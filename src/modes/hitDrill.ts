@@ -143,6 +143,7 @@ export class HitDrill implements Mode {
     this.ground.addChild(this.overlay, this.robotView.ground, this.playerView.ground, this.shuttleView.shadow);
     this.worldLayer.addChild(this.net, this.robotView.container, this.playerView.container, this.shuttleView.container);
     this.robotView.showReach = false;
+    this.playerView.showBase = true;
     this.robotView.showPower = false;
     const robot = this.world.players[1];
     robot.pos = { x: 0, y: -4.5 };

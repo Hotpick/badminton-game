@@ -43,6 +43,11 @@ export interface PlayerState {
   settled: number;
   /** Скільки ще триває відновлення після власного удару (повільніший розгін), с. */
   shotRecovery: number;
+  /**
+   * База: куди повертатися між ударами. Залежить від власного останнього удару (`baseAfter` у shots.ts),
+   * її ставить World. Нею користуються автоповернення, AI і маркер на корті.
+   */
+  base: { x: number; y: number };
 }
 
 /**
@@ -146,7 +151,13 @@ export function createPlayer(side: Side): PlayerState {
     swing: null,
     settled: READY.time,
     shotRecovery: 0,
+    base: defaultBase(side),
   };
+}
+
+/** База на початку розіграшу: центр, `baseDepth` від сітки. */
+export function defaultBase(side: Side): { x: number; y: number } {
+  return { x: 0, y: side * PLAYER.baseDepth };
 }
 
 /** Почати відновлення після власного удару. `overhead` — удар зверху (з землі чи в стрибку). */
@@ -257,8 +268,8 @@ export function stepPlayer(p: PlayerState, input: PlayerInput, assist: Assist, d
         const v = maxSpeedIn(p, d) * mag * swingMoveFactor(p.swing);
         target = { x: d.x * v, y: d.y * v };
       } else if (assist.autoReturn && p.mode === 'ground') {
-        const bx = 0 - p.pos.x;
-        const by = p.side * PLAYER.baseDepth - p.pos.y;
+        const bx = p.base.x - p.pos.x;
+        const by = p.base.y - p.pos.y;
         const dist = Math.hypot(bx, by);
         if (dist > 0.15) {
           const d = { x: bx / dist, y: by / dist };

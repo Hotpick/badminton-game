@@ -107,19 +107,32 @@ Reduced acceleration after contact:
 This makes a jump smash a commitment and a high clear a way to buy time.
 
 ### 3.4 Dynamic base (stage E2)
-- The base depends on your own last shot, as coaches teach and as the AI already does
-  (`AiPlayer.base`):
+- The base depends on your own last shot, as coaches teach. It is one shared value
+  (`PlayerState.base`, set by `World` through `baseAfter` / `BASE_DEPTH` in `shots.ts`), used by
+  auto-return, the AI and the marker:
 
-  | Your last shot | Base |
+  | Your last shot | Base (from the net) |
   |---|---|
-  | Clear or lift | ~3.8 m from the net, centre |
-  | Drop or net shot | ~2.2 m |
-  | Smash | ~3.0 m |
+  | Clear, lift, high or flick serve | 3.8 m |
+  | Drive, push, drive serve | 3.3 m |
+  | Smash, net kill | 3.0 m |
+  | Drop, net shot, block, short serve | **2.6 m** (agreed ~2.2; see below) |
 
-  It also shifts sideways towards where the shuttle went.
+  It also shifts sideways by 0.25 × the landing x, at most 0.6 m. At the start of a rally the base
+  is the centre, 3.6 m.
+- *Why 2.6 and not 2.2:* at 2.2 every lift over the player decided the rally and the AI levels
+  merged (Hard beat Medium 275/400 instead of 304). Over 400 rallies per pairing:
+
+  | Short / deep base | Medium–Easy | Hard–Easy | Hard–Medium |
+  |---|---|---|---|
+  | 2.2 / 3.8 | 293 | 361 | 275 |
+  | 2.2 / 3.5 | 289 | 362 | 285 |
+  | **2.6 / 3.8** | **301** | **366** | **298** |
+  | 2.9 / 3.8 | 310 | 355 | 288 |
+  | 2.9 / 3.5 (old AI base) | 312 | 356 | 298 |
 - A faint **base marker** on the court. `autoReturn` steers to this base, not to the fixed centre.
 - **No explicit bonus.** The reward is that readiness comes easily from the base. On touch devices
-  `autoReturn` is on by default *(assumption, not yet confirmed)*; on desktop it stays off.
+  `autoReturn` is on by default; on desktop it stays off.
 
 ### 3.5 Shots and AI (stage E3)
 - **Attacking lift from the net.** In the front zone, Flat with contact below **~1.2 m** (about 0.3 m
@@ -173,7 +186,7 @@ Each stage ends with metrics, a demo, a commit of only its own files, and a ques
 | Stage | Status |
 |---|---|
 | E1 | done 2026-12-17 (`readiness`, `startShotRecovery`, `READINESS`, `shotCaption`/`lateTag`) |
-| E2 | planned |
+| E2 | done 2026-12-17 (`PlayerState.base`, `baseAfter`, `BASE_DEPTH`, `PlayerView.showBase`) |
 | E3 | planned |
 | E4 | planned |
 | Mid-court mini-game | not planned |
@@ -192,6 +205,22 @@ E1 adds the price of being late; it does not make anyone late. Hard still gets b
 clears still leave a second to spare. Making players late is the job of E2 (base) and E3 (AI that
 plays attacking clears and lifts against a player who is out of position).
 
+### E2 results (2026-12-17)
+
+| Metric | After E1 | After E2 |
+|---|---|---|
+| Overhead after a lift on a receiver in front, Medium / Hard | 35% / 86% | 44% / **69%** |
+| Late contacts there, Medium / Hard | 48% / 36% | 53% / 50% |
+| Rushed contacts there, Medium / Hard | 19% / 14% | 35% / 19% |
+| How often that situation happens (contacts per 80 rallies), Medium / Hard | 31 / 36 | 43 / 16 |
+| Wait under a clear | 0.93–1.03 s | 1.00–1.12 s |
+| Medium–Easy / Hard–Easy / Hard–Medium (400 rallies) | 311 / 364 / 304 | 301 / 366 / 298 |
+
+Hard is now caught out too: half of those contacts are late. For Medium the situation comes up more
+often (43 contacts instead of 31) and a third of them are rushed, although its overhead share there
+rose from 35% to 44%. Clears still leave a second to spare, because the AI does not yet send
+attacking clears at a player who is out of position (E3).
+
 ## 7. Code map
 
 | Piece | Where |
@@ -199,5 +228,7 @@ plays attacking clears and lifts against a player who is out of position).
 | Movement, recovery modes, reach, readiness | `src/sim/player.ts` (`PLAYER`, `READY`, `SHOT_RECOVERY`, `readiness`, `startShotRecovery`, `stepPlayer`, `inReach`) |
 | Contact quality, zones, shot choice | `src/sim/shots.ts` (`positionError`, `contactQuality`, `READINESS`, `readinessTier`, `zoneOf`, `resolveShot`, `shotCaption`, `lateTag`) |
 | Contact, auto-lunge, ideal timing | `src/sim/world.ts` (`tryContact`, `autoLunge`, `idealSwingTime`) |
-| AI base, shot weights, reaction | `src/ai/aiPlayer.ts` (`base`, `chooseShot`, `AI_LEVELS`) |
+| Base | `src/sim/shots.ts` (`BASE_DEPTH`, `BASE_SHIFT`, `baseAfter`), `PlayerState.base`, set in `World.tryContact` and reset in `giveServe` |
+| Base marker | `src/render/playerView.ts` (`showBase`), enabled in `match.ts` and `hitDrill.ts` |
+| AI shot weights, reaction | `src/ai/aiPlayer.ts` (`chooseShot`, `AI_LEVELS`; its `base` reads `PlayerState.base`) |
 | Audit | `src/sim/positioning.audit.test.ts` |

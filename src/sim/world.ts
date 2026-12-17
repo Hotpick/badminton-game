@@ -1,6 +1,6 @@
 import { PlayerInput, emptyInput } from '../input/types';
 import { SIM_DT, inSinglesCourt } from './constants';
-import { Assist, PLAYER, PlayerState, ReachState, Side, bodySnapshot, createPlayer, inReach, readiness, requestSplit, startLunge, startShotRecovery, stepPlayer } from './player';
+import { Assist, PLAYER, PlayerState, ReachState, Side, bodySnapshot, createPlayer, defaultBase, inReach, readiness, requestSplit, startLunge, startShotRecovery, stepPlayer } from './player';
 import type { Box } from './rules';
 import {
   ContactContext,
@@ -12,6 +12,7 @@ import {
   incomingPressure,
   pressureFactor,
   aimedX,
+  baseAfter,
   DEFENCE,
   counterTilt,
   defending,
@@ -239,6 +240,7 @@ export class World {
     this.server = side;
     this.shuttle.phase = 'idle';
     this.lastHitter = null;
+    for (const p of this.players) p.base = defaultBase(p.side);
   }
 
   /** Де волан, коли гравець тримає його для подачі. */
@@ -498,6 +500,7 @@ export class World {
     this.lastHitter = p.side;
     startShotRecovery(p, strokeFor(contact.z, p.mode === 'jump' ? 0.3 : 0) === 'overhead');
     const pred = { landing: this.path.length ? this.path[this.path.length - 1] : null };
+    p.base = baseAfter(shot, pred.landing, p.side);
     this.events.push({
       type: 'contact',
       side: p.side,

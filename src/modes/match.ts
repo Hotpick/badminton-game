@@ -125,6 +125,8 @@ export class MatchMode implements Mode {
     this.worldLayer.addChild(this.net, this.views[1].container, this.views[0].container, this.shuttleView.container);
     this.views[0].showReach = false;
     this.views[1].showReach = false;
+    this.views[0].showBase = !config.p1Ai;
+    this.views[1].showBase = config.opponent.kind === 'gamepad';
 
     this.scoreboard = new Scoreboard(this.names);
     this.setupServe();

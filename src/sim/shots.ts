@@ -71,6 +71,28 @@ export function lateTag(r: number): string {
   return readinessTier(r) === 'ready' ? '' : ' · не встиг';
 }
 
+/**
+ * База після власного удару (docs/court-positioning.md §3.4), м від сітки: після високого — у центр
+ * і трохи глибше, після короткого — ближче до сітки, після смешу — трохи вперед, на блок.
+ */
+export const BASE_DEPTH: Record<ShotType, number> = {
+  clear: 3.8, 'clear-att': 3.8, lift: 3.8, 'lift-att': 3.8, 'serve-high': 3.8, 'serve-flick': 3.8,
+  // Не 2.2: так близько до сітки кожен ліфт через голову вирішує розіграш і рівні AI зливаються (заміри E2).
+  drop: 2.6, 'drop-fast': 2.6, 'slice-drop': 2.6, 'reverse-slice': 2.6, 'net-shot': 2.6, 'cross-net': 2.6, block: 2.6, 'serve-short': 2.6,
+  smash: 3.0, 'smash-half': 3.0, 'smash-stick': 3.0, 'smash-jump': 3.0, 'net-kill': 3.0,
+  drive: 3.3, push: 3.3, 'serve-drive': 3.3,
+  frame: 3.4,
+};
+
+/** Бічний зсув бази в бік, куди полетів волан (частка від x приземлення і межа, м). */
+export const BASE_SHIFT = { k: 0.25, max: 0.6 } as const;
+
+/** Куди повертатися після власного удару `shot`, що впаде в `landing` (на половині суперника). */
+export function baseAfter(shot: ShotType, landing: { x: number } | null, side: Side): { x: number; y: number } {
+  const x = landing ? Math.max(-BASE_SHIFT.max, Math.min(BASE_SHIFT.max, landing.x * BASE_SHIFT.k)) : 0;
+  return { x, y: side * BASE_DEPTH[shot] };
+}
+
 export type Zone = 'front' | 'mid' | 'rear';
 
 export interface ContactContext {

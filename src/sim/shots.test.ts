@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PlayerInput, ShotFamily, emptyInput } from '../input/types';
 import { COURT, SIM_DT, inSinglesCourt } from './constants';
-import { ContactContext, DEFENCE, READINESS, ShotType, contactQuality, counterTilt, gradeTiming, incomingPressure, lateTag, planShot, pressureFactor, resolveShot, shotCaption, solvePlan } from './shots';
+import { BASE_DEPTH, BASE_SHIFT, ContactContext, DEFENCE, READINESS, ShotType, baseAfter, contactQuality, counterTilt, gradeTiming, incomingPressure, lateTag, planShot, pressureFactor, resolveShot, shotCaption, solvePlan } from './shots';
 import { SHOT_PRESETS } from './shotPresets';
 import { predictFlight, solveShot } from './trajectory';
 import { ContactEvent, LandEvent, World } from './world';
@@ -323,5 +323,19 @@ describe('readiness (docs/court-positioning.md §3.2)', () => {
     expect(shotCaption('clear')).toBe('Clear');
     expect(lateTag(1)).toBe('');
     expect(lateTag(0.5)).not.toBe('');
+  });
+});
+
+describe('base after your own shot (docs/court-positioning.md §3.4)', () => {
+  it('depth follows the shot: deep after a clear, forward after a net shot, between after a smash', () => {
+    expect(baseAfter('clear', null, 1).y).toBe(BASE_DEPTH.clear);
+    expect(baseAfter('net-shot', null, 1).y).toBeLessThan(baseAfter('smash', null, 1).y);
+    expect(baseAfter('smash', null, 1).y).toBeLessThan(baseAfter('clear', null, 1).y);
+    expect(baseAfter('clear', null, -1).y).toBe(-BASE_DEPTH.clear);
+  });
+
+  it('shifts towards where the shuttle went, within a limit', () => {
+    expect(baseAfter('clear', { x: 2 }, 1).x).toBeCloseTo(0.5, 5);
+    expect(baseAfter('clear', { x: -9 }, 1).x).toBe(-BASE_SHIFT.max);
   });
 });

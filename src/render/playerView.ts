@@ -25,6 +25,8 @@ export class PlayerView {
   private readonly fx = new Graphics();
   showReach = true;
   showPower = true;
+  /** Маркер бази (куди повертатися між ударами) — для людей, docs/court-positioning.md §3.4. */
+  showBase = false;
 
   constructor(private readonly appearance: CharacterAppearance) {
     this.container.addChild(this.body, this.v2.sprite, this.fx);
@@ -57,6 +59,15 @@ export class PlayerView {
     if (this.showReach) {
       const r = reachVolume(p);
       groundCircle(gr, r.cx, r.cy, r.rh, 28).stroke({ color: 0xffffff, alpha: 0.16, width: 1, pixelLine: true });
+    }
+    if (this.showBase) {
+      // Ледь помітне коло з хрестиком; яскравіше, коли гравець далеко від бази.
+      const away = Math.min(1, Math.hypot(p.base.x - x, p.base.y - y) / 2);
+      const alpha = 0.14 + 0.2 * away;
+      groundCircle(gr, p.base.x, p.base.y, 0.22, 16).stroke({ color: 0xffffff, alpha, width: 1, pixelLine: true });
+      const c = toScreen(p.base.x, p.base.y);
+      gr.rect(Math.round(c.x) - 1, Math.round(c.y), 3, 1).fill({ color: 0xffffff, alpha });
+      gr.rect(Math.round(c.x), Math.round(c.y) - 1, 1, 3).fill({ color: 0xffffff, alpha });
     }
     if (p.loaded > 0) {
       const a = toScreen(x - 0.3, y + 0.35);

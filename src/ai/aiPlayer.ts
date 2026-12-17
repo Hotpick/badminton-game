@@ -119,7 +119,6 @@ export class AiPlayer implements Controller {
   private splitAt: number | null = null;
   private splitDone = false;
   private lastLaunch = -1;
-  private base: { x: number; y: number };
 
   constructor(
     private readonly world: World,
@@ -131,7 +130,11 @@ export class AiPlayer implements Controller {
     const i = side === 1 ? 0 : 1;
     // AI грає без асистів.
     Object.assign(world.assist[i], { autoTiming: false, autoReturn: false, autoSplit: false });
-    this.base = { x: 0, y: side * 3.4 };
+  }
+
+  /** База — спільна з людиною: її ставить World після власного удару (`baseAfter`). */
+  private get base(): { x: number; y: number } {
+    return this.me.base;
   }
 
   private get me(): PlayerState {
@@ -148,14 +151,12 @@ export class AiPlayer implements Controller {
     const me = this.me;
 
     // Новий політ волана — скинути рішення.
-    const launch = w.shuttle.phase === 'flight' ? w.lastHitter ?? 0 : 0;
     const launchKey = w.shuttle.phase === 'flight' ? Math.round((w.time - w.shuttle.flightTime) * 1000) : -1;
     if (launchKey !== this.lastLaunch) {
       this.lastLaunch = launchKey;
       this.plan = null;
       this.splitAt = null;
       this.splitDone = false;
-      if (launch === this.side) this.afterOwnShot();
     }
 
     if (w.server === this.side) return this.serve(input);
@@ -277,15 +278,6 @@ export class AiPlayer implements Controller {
     return input;
   }
   private serveChoice: ShotChoice | null = null;
-
-  /** Після свого удару: базова позиція залежить від того, куди полетів волан. */
-  private afterOwnShot(): void {
-    const path = this.world.futurePath();
-    const land = path.length ? path[path.length - 1].pos : { x: 0, y: -this.side * 4, z: 0 };
-    const short = Math.abs(land.y) < 2.6;
-    // Бісектриса можливих відповідей: трохи в бік, куди пішов волан.
-    this.base = { x: Math.max(-0.6, Math.min(0.6, land.x * 0.25)), y: this.side * (short ? 2.9 : 3.5) };
-  }
 
   /** Split-step: приземлитися в момент удару суперника. */
   private splitStep(input: PlayerInput): void {

@@ -74,7 +74,7 @@ Touch controls exist too. On touch, split-step is always automatic and timing as
 | Acceleration / braking | 10 / 16 m/s² |
 | Braking hard at > 3 m/s | costs balance (0.5 per second of braking) |
 | Limits | 1 m outside the court lines, no closer than 0.25 to the net |
-| Base position (used by auto-return) | centre, 3.6 from the net |
+| Base (`PlayerState.base`, `baseAfter`) | 3.6 from the net, centre, at the start of a rally; after your own shot 3.8 (clear, lift, high serves), 3.3 (drive, push), 3.0 (smashes, net kill), 2.6 (drops, net shots, blocks, short serve), shifted sideways by 0.25 × the landing x (at most 0.6). Auto-return, the AI and the base marker all use it |
 
 **Split-step** (Space). A hop of about 5 cm, about 0.2 s in the air. Any landing gives a **loaded first
 step**: acceleration 19 instead of 10, for 0.3 s. The timing grade (Perfect within ±0.07 s of the
@@ -285,8 +285,8 @@ The AI is just another controller. It "presses" the same buttons as a person and
    the contact to itself, tilted back), or stays put if it is already closer, and lunges toward the
    shuttle 0.22 s before contact. The lunge carries the body about 1.1 m, so at contact it is about
    0.8 m from the shuttle. In general the AI never aims to stand closer than 0.7 m to the net.
-5. It leaves balls going clearly out. After its own shot it goes back to a base position
-   that depends on that shot.
+5. It leaves balls going clearly out. After its own shot it goes back to the same base a human
+   player has (§4, `PlayerState.base`).
 
 | Level | Reaction | Timing σ | Read error | Speed | Split-step | Tactics | Aggression |
 |---|---|---|---|---|---|---|---|
@@ -306,8 +306,10 @@ Only Medium and Hard use jump smash, slice and deception (Hard does so 15–30% 
   defence, serve (switch with F). The assist toggles and the reach-zone view are there too.
   This is the only place where split-step timing is graded.
 - **Shot lab:** shuttle flight physics.
-- **Settings per player** (saved in localStorage): timing assist, auto-return to centre, auto split-step.
-  All are **off** by default on desktop. Timing assist is on by default on touch devices.
+- **Settings per player** (saved in localStorage): timing assist, auto-return to the base, auto split-step.
+  All are **off** by default on desktop. Timing assist and auto-return are on by default on touch devices.
+- **Base marker:** a faint ring with a cross on the floor at the human player's base (§4), brighter the
+  further the player is from it. Shown in matches and in training, not for the AI.
   P2 can steer relative to the screen or relative to the player.
 
 **Feedback during play:** a pop-up with the shot name and timing grade (human players only).
@@ -373,3 +375,7 @@ These describe the current numbers, not the design intent.
   rushed. Medium's overhead share there fell from 52% to 35%; Hard still reaches 86% of them overhead.
   Clears stay calm (0% late, about 1 s of waiting). Level balance over 400 rallies: Medium beats Easy
   311/400 (296 before), Hard beats Easy 364 (368), Hard beats Medium 304 (314).
+- **Shared base (E2).** With the base after a net shot at 2.6 m, lifts over a receiver who was in
+  front leave Medium 44% overhead (53% of those contacts late) and Hard 69% (was 86%). Level balance
+  over 400 rallies: 301 / 366 / 298. With the base at 2.2 m the gap between Hard and Medium shrank to
+  275/400, so 2.6 was chosen.

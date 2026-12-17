@@ -31,7 +31,8 @@ const KEY = 'badminton.settings.v1';
 export const defaultSettings = (): Settings => ({
   players: [
     // На склі таймінг відчутно важчий, ніж на клавішах, — асист за замовчуванням увімкнений.
-    { autoTiming: IS_TOUCH, autoReturn: false, autoSplit: false },
+    // Повернення на базу — теж: на склі важко одночасно бігти й цілити.
+    { autoTiming: IS_TOUCH, autoReturn: IS_TOUCH, autoSplit: false },
     { autoTiming: false, autoReturn: false, autoSplit: false },
   ],
   p2Relative: false,
