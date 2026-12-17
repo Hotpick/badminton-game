@@ -23,7 +23,7 @@ function invariants(text: string) {
   const defined = new Map<string, boolean>();
   for (const line of text.split('\n')) {
     const m = line.match(/^\s*- \*\*(S\d{3}-I\d+)\*\*(.*)$/);
-    if (m) defined.set(m[1], /^\s*\(manual\)/.test(m[2]));
+    if (m) defined.set(m[1], /^\s*\((manual|вручну)\)/.test(m[2]));
   }
   return defined;
 }
@@ -39,7 +39,7 @@ describe('spec registry', () => {
     for (const r of rows) {
       const link = r.spec.match(/\((S\d{3}-[^)]+\.md)\)/)?.[1];
       if (link) expect(specFiles, `INDEX row ${r.id} links to a missing file`).toContain(link);
-      else expect(r.spec, `INDEX row ${r.id} needs a spec link or a legacy pointer`).toMatch(/^legacy:/);
+      else expect(r.spec, `INDEX row ${r.id} needs a spec link or a legacy pointer`).toMatch(/^(legacy|спадкова):/);
     }
   });
 
@@ -54,7 +54,7 @@ describe('spec registry', () => {
       if (!specFiles.includes(f)) continue;
       const row = rows.find((r) => r.spec.includes(`(${f})`));
       expect(text.split('\n')[0], f).toMatch(new RegExp(`^# ${row?.id} `));
-      expect(text, `${f}: Status line differs from INDEX`).toMatch(new RegExp(`^Status: ${row?.status} `, 'm'));
+      expect(text, `${f}: Status line differs from INDEX`).toMatch(new RegExp(`^(Status|Статус): ${row?.status} `, 'm'));
     }
   });
 

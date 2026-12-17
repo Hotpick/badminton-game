@@ -1,93 +1,97 @@
-# Gameplay specs
+# Специфікації геймплею
 
-A small spec-driven process for gameplay mechanics, so that work already done or planned is visible
-and one feature does not silently break another.
+Невеликий процес «спершу spec» для механік гри: щоб уже зроблене й заплановане було видно і одна
+механіка тихо не ламала іншу.
 
-**Scope:** any change of gameplay behaviour in `src/sim` and `src/ai` (movement, shots, contact,
-rules, AI). Not covered: rendering and the athlete model (`docs/athlete-model.md` has its own rule),
-UI, menus, assets, and refactors that keep behaviour.
+**Мова: специфікації пишемо лише українською** (і цей README, і `INDEX.md`, і кожен `Sxxx-*.md`).
+Латиною лишаються тільки ідентифікатори: імена з коду, шляхи, id (`S001-I2`) і коди статусів.
 
-## Files
-- `INDEX.md` — the registry: one row per mechanic with id, status, the code it touches and a link.
-  Read it first.
-- `Sxxx-name.md` — one spec per mechanic. Older mechanics (stages 1–6) have only an INDEX row that
-  links into `DESIGN.md` / `mechanics.md`; their spec file is written the first time someone changes
-  that area.
-- `docs/mechanics.md` stays the only place for numbers (speeds, timings, weights). Specs state the
-  intent and the invariants and point there for numbers. `docs/DESIGN.md` stays the overall vision.
+**Охоплення:** будь-яка зміна поведінки геймплею в `src/sim` і `src/ai` (рух, удари, контакт,
+правила, AI). Не охоплює: рендер і модель атлета (для неї своє правило в `docs/athlete-model.md`),
+UI, меню, ресурси й рефакторинг, що не змінює поведінки.
 
-## Statuses
+## Файли
+- `INDEX.md` — реєстр: рядок на механіку з id, статусом, кодом, який вона зачіпає, і посиланням.
+  Читай його першим.
+- `Sxxx-назва.md` — одна spec на механіку. Старі механіки (етапи 1–6) мають лише рядок в INDEX
+  з позначкою `спадкова:` і посиланням у `DESIGN.md` / `mechanics.md`; їхній файл пишуть, коли
+  вперше змінюють цю частину.
+- `docs/mechanics.md` лишається єдиним місцем для чисел (швидкості, час, ваги). Spec описує намір
+  та інваріанти й посилається туди по числа. `docs/DESIGN.md` лишається загальним баченням.
+
+## Статуси
 
 ```mermaid
 stateDiagram-v2
   [*] --> planned
-  planned --> approved: user's OK in chat
+  planned --> approved: ОК користувача в чаті
   planned --> dropped
   approved --> done
   approved --> dropped
-  done --> superseded: a newer spec replaces it
+  done --> superseded: нова spec її замінює
 ```
 
-`superseded` is written as `superseded by Sxxx`. A spec with stages stays `approved` until its last
-planned stage is done.
+`planned` — заплановано, `approved` — погоджено, `done` — зроблено, `dropped` — відкинуто,
+`superseded by Sxxx` — замінено. Коди пишемо латиною: їх перевіряє тест. Spec з етапами лишається
+`approved`, доки не зроблено останній запланований етап.
 
-## Workflow for an agent
+## Порядок роботи агента
 
 ```mermaid
 flowchart TD
-  T[Task in src/sim or src/ai] --> I[Read INDEX.md]
-  I --> M{Does a row's Touches overlap the files?}
-  M -->|no, new mechanic| P[Write spec: planned → ask the user → approved]
-  M -->|no, small fix or refactor| G0[Do it]
-  M -->|yes| R[Read that spec's Invariants and Stages]
-  R --> X{Breaks an invariant or contradicts<br/>a planned/approved spec?}
-  X -->|no| G[Do it + a Changelog line]
-  X -->|yes| Q[Stop and ask the user]
-  P --> C[Code + tests named with invariant ids]
-  C --> D[Status, Changelog, commit 'Sxxx/Ey: …']
+  T[Задача в src/sim чи src/ai] --> I[Прочитати INDEX.md]
+  I --> M{Чи перетинаються файли з колонкою «Зачіпає»?}
+  M -->|ні, нова механіка| P[Написати spec: planned → спитати користувача → approved]
+  M -->|ні, дрібний фікс чи рефакторинг| G0[Зробити]
+  M -->|так| R[Прочитати Інваріанти й Етапи цієї spec]
+  R --> X{Ламає інваріант або суперечить<br/>planned/approved spec?}
+  X -->|ні| G[Зробити + рядок у Журналі змін]
+  X -->|так| Q[Зупинитися й спитати користувача]
+  P --> C[Код + тести з id інваріантів у назві]
+  C --> D[Статус, Журнал змін, коміт 'Sxxx/Ey: …']
   G --> D
 ```
 
-Rules:
-1. **Never change or delete an invariant on your own.** Only with the user's OK, and the change gets
-   a Changelog line.
-2. A new mechanic starts as `planned`. Code starts only after the user's OK (`approved`).
-3. A bug fix or tweak in an area with a spec: no new spec, one Changelog line.
-4. A legacy row (no spec file) whose area you change in behaviour: write its spec file first, with
-   the invariants the current tests already guarantee.
-5. Commit messages start with the spec id: `S001/E3: attacking lift`.
+Правила:
+1. **Ніколи не змінюй і не видаляй інваріант сам.** Лише з ОК користувача, і зміна отримує рядок
+   у Журналі змін.
+2. Нова механіка починається як `planned`. Код — лише після ОК користувача (`approved`).
+3. Фікс чи тюнінг у частині, що має spec: без нової spec, один рядок у Журналі змін.
+4. Спадковий рядок (без файлу), чию поведінку ти змінюєш: спершу напиши його spec з інваріантами,
+   які вже гарантують наявні тести.
+5. Повідомлення коміту починається з id spec: `S001/E3: атакуючий ліфт`.
 
-## Invariants and tests
-Invariants are numbered `Sxxx-In`. Each one has a test that carries the id in its name or its
-`describe`, e.g. `it('S001-I2: a lunge counts as ready', …)`, so `grep S001-I2` finds it.
-An invariant checked only by eye or by an audit is marked `(manual)`.
+## Інваріанти й тести
+Інваріанти нумеруються `Sxxx-In`. Кожен має тест, що несе id у назві чи в `describe`, напр.
+`it('S001-I2: випад рахується як готовність', …)`, тож `grep S001-I2` його знаходить.
+Інваріант, який перевіряють лише очима чи аудитом, позначено `(вручну)`.
 
-`src/sim/specs.test.ts` (part of `npm test`) fails when:
-- a spec file is not in `INDEX.md`, or an INDEX row links to a missing file;
-- a status is not one of the allowed ones;
-- an invariant without `(manual)` has no test with its id;
-- a test names an invariant id that no spec defines.
+`src/sim/specs.test.ts` (входить у `npm test`) падає, коли:
+- файл spec не має рядка в `INDEX.md` або рядок INDEX посилається на відсутній файл;
+- статус не з дозволених;
+- інваріант без `(вручну)` не має тесту зі своїм id;
+- тест згадує id інваріанту, якого не визначає жодна spec.
 
-## Template
+## Шаблон
 
 ```markdown
-# Sxxx — Name
+# Sxxx — Назва
 
-Status: planned · Touches: src/sim/x.ts, src/ai/y.ts · Depends on: Sxxx
+Статус: planned · Зачіпає: src/sim/x.ts, src/ai/y.ts · Залежить від: Sxxx
 
-## Problem
-2–5 lines: what is wrong or missing.
+## Проблема
+2–5 рядків: що не так або чого бракує.
 
-## Design
-The behaviour in words. Numbers live in `docs/mechanics.md`.
+## Задум
+Поведінка словами. Числа — у `docs/mechanics.md`.
 
-## Invariants
-- **Sxxx-I1** A checkable statement about behaviour.
-- **Sxxx-I2** (manual) One checked by eye or by an audit.
+## Інваріанти
+- **Sxxx-I1** Твердження про поведінку, яке можна перевірити.
+- **Sxxx-I2** (вручну) Те, що перевіряють очима чи аудитом.
 
-## Stages
-Optional, for larger work (E1, E2, …), each with its status.
+## Етапи
+Необов'язково, для більшої роботи (E1, E2, …), кожен зі своїм статусом.
 
-## Changelog
-- YYYY-MM-DD — what changed and why.
+## Журнал змін
+- РРРР-ММ-ДД — що змінилося й чому.
 ```
