@@ -1,15 +1,15 @@
-import { Container, Graphics } from 'pixi.js';
+import { Container, Graphics, type Texture } from 'pixi.js';
 import { COURT, NET, netHeightAt } from '../sim/constants';
 import { createHall } from './hall';
 import { COLORS, groundQuad, pxPerMeter, toScreen } from './view';
 
 /** Статичний корт у перспективі: фон, підлога, лінії. Сітка — окремо (вона в сортуванні глибини). */
-export function createCourt(): Container {
+export function createCourt(boardLogos: readonly Texture[]): Container {
   const c = new Container();
   const g = new Graphics();
 
-  // Спортзал (стіни, трибуни, щити, лампи) — під кортом.
-  c.addChild(createHall());
+  // Спортзал (стіни, щити, освітлення) — під кортом.
+  c.addChild(createHall(boardLogos));
 
   const hw = COURT.doublesHalfWidth;
   const hl = COURT.halfLength;

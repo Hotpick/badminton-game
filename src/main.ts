@@ -9,6 +9,7 @@ import { MatchMode } from './modes/match';
 import { Menu, MenuChoice, connectedPads } from './ui/menu';
 import { PauseScreen } from './ui/pauseScreen';
 import { createCourt } from './render/court';
+import { loadBoardLogos } from './render/hall';
 import { CAMERA, COLORS, VIEW_H, VIEW_W, setViewport, toGround } from './render/view';
 import { FixedLoop } from './sim/loop';
 import { IS_TOUCH, isMobileLayout, landscapeQuery, syncUiClasses, touchControlsOn } from './ui/device';
@@ -42,9 +43,10 @@ stage.appendChild(app.canvas);
 // Увесь світ в одному контейнері — камера-риг масштабує його під час високих ударів.
 const world = new Container();
 app.stage.addChild(world);
+const boardLogos = await loadBoardLogos();
 const courtLayer = new Container();
 world.addChild(courtLayer);
-courtLayer.addChild(createCourt());
+courtLayer.addChild(createCourt(boardLogos));
 const rig = new CameraRig(world);
 
 // ---------- Режими й меню ----------
@@ -64,7 +66,7 @@ function fit(): void {
   if (changed) {
     setViewport(next.w, next.h, next.cy);
     for (const c of courtLayer.removeChildren()) c.destroy({ children: true });
-    courtLayer.addChild(createCourt());
+    courtLayer.addChild(createCourt(boardLogos));
     mode?.onViewportChange?.();
   }
   const raw = Math.min(stage.clientWidth / VIEW_W, stage.clientHeight / VIEW_H);

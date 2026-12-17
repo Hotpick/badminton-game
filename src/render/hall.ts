@@ -1,10 +1,10 @@
-import { Graphics } from 'pixi.js';
+import { Assets, Container, Graphics, PerspectiveMesh, Rectangle, Texture } from 'pixi.js';
 import { COURT } from '../sim/constants';
 import { pxPerMeter, toScreen } from './view';
 
 /**
  * Спортзал навколо корту (статичний, малюється один раз): підлога залу, задня й бокові стіни,
- * трибуни з глядачами, рекламні щити (абстрактні, без брендів), лампи під стелею, суддівська вишка.
+ * рекламні щити, освітлення й суддівська вишка.
  * Усе — у світових координатах, тож при відʼїзді камери (зум до 0.5) зал лишається цілим.
  */
 
@@ -19,7 +19,7 @@ export const HALL = {
   /** Рекламні щити: відстань від задньої лінії і від бокової лінії пар. */
   boardBackY: -9.4,
   boardSideX: 5.6,
-  boardH: 0.8,
+  boardH: 1.35,
   /** Бокові щити закінчуються біля задньої лінії P1 — ближчі були б завеликі в кадрі. */
   boardSideEndY: 7.8,
 } as const;
@@ -30,34 +30,30 @@ const C = {
   wall: 0x232838,
   wallPanel: 0x282e40,
   wallSeam: 0x1b1f2c,
-  tierA: 0x1a1d29,
-  tierB: 0x202433,
-  tierEdge: 0x2d3346,
   lampGlow: 0xfff2d2,
   beam: 0x161a24,
   chair: 0x8c96a3,
   chairDark: 0x5b6470,
 };
 
-/** Щити: фон + колір абстрактного знака. */
-const BOARDS: [number, number][] = [
-  [0x1f5fa8, 0xf6f3ea],
-  [0xd94f3d, 0xfff0c2],
-  [0x24835f, 0xe8ffd9],
-  [0x30335e, 0xffcc4d],
-  [0xe8a33b, 0x2a1e12],
-  [0x7b3fa0, 0xf3e3ff],
+// Порядок комірок атласу збігається з порядком щитів: задні, ліві, праві.
+const BOARD_BRANDS = [
+  'Carlton', 'FZ Forza', 'Yonex', 'Victor', 'Li-Ning', 'Babolat', 'Apacs',
+  'Karakal', 'Gosen', 'Ashaway', 'Hundred',
+  'adidas', 'RSL', 'JNICE', 'HEAD',
 ];
 
-const SHIRTS = [0xd94f3d, 0x3d7ad9, 0xf2c14e, 0x5fbf7f, 0xe8e8e8, 0x9a5fd0, 0xf08a4b, 0x2d2d3a, 0x4ac0c0, 0xc0c0c0];
-const SKIN = [0xf0c39a, 0xd9a57c, 0xa8744f, 0x7a4f33, 0xf5d3b0];
+export async function loadBoardLogos(): Promise<Texture[]> {
+  const atlas = await Assets.load<Texture>({
+    src: new URL('./board-logos/atlas.png', import.meta.url).href,
+    data: { scaleMode: 'linear', autoGenerateMipmaps: true },
+  }, { strategy: 'skip' });
+  if (!atlas) return [];
 
-/** Детермінований генератор, щоб глядачі не «мерехтіли» між запусками. */
-function rng(seed: number) {
-  return () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
+  return BOARD_BRANDS.map((_, i) => new Texture({
+    source: atlas.source,
+    frame: new Rectangle((i % 4) * 256, Math.floor(i / 4) * 128, 256, 128),
+  }));
 }
 
 type P3 = [number, number, number];
@@ -83,49 +79,35 @@ function floorQuad(g: Graphics, x0: number, y0: number, x1: number, y1: number, 
   poly(g, [[x0, y0, 0], [x1, y0, 0], [x1, y1, 0], [x0, y1, 0]], color, alpha);
 }
 
-/** Трибуна на задній стіні: ряди-сходинки з глядачами. */
-function backStands(g: Graphics, r: () => number): void {
-  const rows = 9;
-  for (let i = 0; i < rows; i++) {
-    // Кожен ряд вищий і трохи далі (сходинки).
-    const z0 = 1.5 + i * 0.75;
-    const y = HALL.backY + 0.02;
-    wallY(g, y, -HALL.sideX, HALL.sideX, z0, z0 + 0.75, i % 2 ? C.tierA : C.tierB);
-    wallY(g, y, -HALL.sideX, HALL.sideX, z0 + 0.7, z0 + 0.75, C.tierEdge);
-    // Глядачі: голова + тулуб, порожні місця трапляються.
-    const ppm = pxPerMeter(y, z0);
-    const w = Math.max(1, Math.round(ppm * 0.32 * 2) / 2);
-    for (let x = -HALL.sideX + 0.3; x < HALL.sideX - 0.3; x += 0.5) {
-      if (r() < 0.22) continue;
-      const jitter = (r() - 0.5) * 0.12;
-      const body = toScreen(x + jitter, y, z0 + 0.12);
-      const head = toScreen(x + jitter, y, z0 + 0.58);
-      const shirt = SHIRTS[Math.floor(r() * SHIRTS.length)];
-      const skin = SKIN[Math.floor(r() * SKIN.length)];
-      const bh = Math.max(1, Math.round((body.y - head.y) * 2) / 2 - 0.5);
-      g.rect(Math.round(body.x * 2) / 2 - w / 2, Math.round(head.y * 2) / 2 + w * 0.6, w, bh).fill(shirt);
-      g.rect(Math.round(head.x * 2) / 2 - w * 0.35, Math.round(head.y * 2) / 2, w * 0.7, w * 0.7).fill(skin);
-    }
+/** Проєктує логотип на площину щита. */
+function board(
+  hall: Container,
+  g: Graphics,
+  corners: (u: number, v: number) => P3,
+  idx: number,
+  texture: Texture | undefined,
+): void {
+  if (!texture) {
+    poly(g, [corners(0, 0), corners(1, 0), corners(1, 1), corners(0, 1)], 0x111721);
+    return;
   }
-  // Парапет над щитами.
-  wallY(g, HALL.backY + 0.03, -HALL.sideX, HALL.sideX, 1.3, 1.5, C.tierEdge);
-}
-
-/** Рекламний щит з абстрактним знаком (смуги + коло/ромб), без тексту й брендів. */
-function board(g: Graphics, corners: (u: number, v: number) => P3, idx: number): void {
-  const [bg, fg] = BOARDS[idx % BOARDS.length];
-  const q = (u0: number, v0: number, u1: number, v1: number, color: number, alpha = 1) =>
-    poly(g, [corners(u0, v0), corners(u1, v0), corners(u1, v1), corners(u0, v1)], color, alpha);
-  q(0, 0, 1, 1, 0x0d1016);
-  q(0.01, 0.06, 0.99, 0.94, bg);
-  // Відблиск світла згори.
-  q(0.01, 0.78, 0.99, 0.94, 0xffffff, 0.12);
-  // Знак: ромб + дві смуги «напису».
-  const m = idx % 3;
-  const cx = 0.2;
-  poly(g, [corners(cx - 0.07, 0.5), corners(cx, 0.82), corners(cx + 0.07, 0.5), corners(cx, 0.18)], fg);
-  if (m !== 1) q(0.33, 0.55, 0.85, 0.7, fg);
-  q(0.33, 0.3, m === 2 ? 0.7 : 0.62, 0.42, fg, 0.8);
+  const tl = toScreen(...corners(0, 1));
+  const tr = toScreen(...corners(1, 1));
+  const br = toScreen(...corners(1, 0));
+  const bl = toScreen(...corners(0, 0));
+  const face = new PerspectiveMesh({
+    label: BOARD_BRANDS[idx],
+    texture,
+    verticesX: 8,
+    verticesY: 6,
+    x0: tl.x, y0: tl.y,
+    x1: tr.x, y1: tr.y,
+    x2: br.x, y2: br.y,
+    x3: bl.x, y3: bl.y,
+  });
+  const geometry = face.geometry;
+  face.once('destroyed', () => geometry.destroy(true));
+  hall.addChild(face);
 }
 
 /** Суддівська вишка біля сітки (зліва від корту). */
@@ -143,12 +125,12 @@ function umpireChair(g: Graphics): void {
   wallX(g, x - 0.05, -0.12, 0.12, 1.5, 2.15, 0x2d3346);
   const head = toScreen(x - 0.05, 0, 2.3);
   const r = Math.max(1, pxPerMeter(0, 2.3) * 0.1);
-  g.circle(head.x, head.y, r).fill(SKIN[1]);
+  g.circle(head.x, head.y, r).fill(0xd9a57c);
 }
 
-export function createHall(): Graphics {
-  const g = new Graphics();
-  const r = rng(7);
+export function createHall(boardLogos: readonly Texture[]): Container {
+  const hall = new Container();
+  const g = hall.addChild(new Graphics());
   const { backY, sideX, nearY, height } = HALL;
 
   // Підлога залу з дошками.
@@ -163,32 +145,32 @@ export function createHall(): Graphics {
     wallX(g, x, backY, nearY, 0, 0.35, C.wallSeam);
   }
 
-  // Задня стіна: панелі, трибуна, балки.
+  // Задня стіна з панелями, плінтусом і балками.
   wallY(g, backY, -sideX, sideX, 0, height, C.wall);
-  for (let x = -sideX; x < sideX; x += 2.6) wallY(g, backY + 0.01, x + 0.1, x + 2.5, 8.5, height - 0.4, C.wallPanel);
-  backStands(g, r);
+  for (let x = -sideX; x < sideX; x += 2.6) wallY(g, backY + 0.01, x + 0.1, x + 2.5, 0.5, height - 0.4, C.wallPanel);
+  wallY(g, backY + 0.02, -sideX, sideX, 0, 0.45, C.wallSeam);
   for (let z = 9.2; z < height; z += 2.8) wallY(g, backY + 0.02, -sideX, sideX, z, z + 0.18, C.beam);
 
   // Світло ламп: м'яка пляма на підлозі навколо корту (самі лампи вище кадру).
   for (const [w, a] of [[7.5, 0.035], [5.5, 0.04], [4, 0.045]] as const) floorQuad(g, -w, -w * 1.45, w, w * 1.45, C.lampGlow, a);
 
   // Рекламні щити: задні (уздовж), бокові (вздовж корту).
-  const bw = 3.2;
+  const bw = 3.3;
   let k = 0;
-  for (let x = -sideX + 0.4; x + bw <= sideX - 0.4; x += bw + 0.15, k++) {
+  for (let x = -sideX + 0.35; x + bw <= sideX - 0.35; x += bw + 0.05, k++) {
     const x0 = x;
     const y = HALL.boardBackY;
-    board(g, (u, v) => [x0 + u * bw, y, v * HALL.boardH], k);
+    board(hall, g, (u, v) => [x0 + u * bw, y, v * HALL.boardH], k, boardLogos[k]);
   }
   for (const s of [-1, 1]) {
-    for (let y = HALL.boardBackY + 0.6; y + bw <= HALL.boardSideEndY; y += bw + 0.2, k++) {
+    for (let y = HALL.boardBackY + 0.55; y + bw <= HALL.boardSideEndY; y += bw + 0.1, k++) {
       const y0 = y;
       const x = s * HALL.boardSideX;
-      // Щит повернутий до корту; u іде від далекого кінця до ближнього.
-      board(g, (u, v) => [x, y0 + u * bw, v * HALL.boardH], k);
+      // На лівій стороні ближчий край щита зліва на екрані.
+      board(hall, g, (u, v) => [x, y0 + (s < 0 ? 1 - u : u) * bw, v * HALL.boardH], k, boardLogos[k]);
     }
   }
 
-  umpireChair(g);
-  return g;
+  umpireChair(hall.addChild(new Graphics()));
+  return hall;
 }

@@ -46,3 +46,10 @@ Original prompt: Create a dev page at /character-lab in badminton-game using the
 - Chrome verified a softer net shot, a stronger smash, silent serves and practice feeds, and one sound per return in Shot Lab, Hit Drill, and AI vs AI. The production build and all 459 Vitest tests passed.
 - The recorded clips come from [Badminton: racket shuttlecock](https://bigsoundbank.com/badminton-racket-shuttlecock-s0537.html) by Joseph Sardin (CC0). Chrome verified that all three clips play at different volumes and that serves and landings stay silent. The production build includes the WAV asset.
 - Smash, jump smash, half smash, and stick smash now share a dedicated fourth clip from the same recording. Chrome verified the four variants and confirmed that a smash plays a louder, distinct clip from a drive at the same launch speed.
+
+## Court Advertising
+
+- Replaced the stands and spectators with wall panels.
+- Kept the original arrangement and abstract artwork on the advertising boards. Increased the height from 0.8 m to 1.35 m and the width from 3.2 m to 3.3 m.
+- Filled all 15 banner slots with brand logos. Banner dimensions and positions follow the existing court layout.
+- Logo art sources: [Badminton HQ](https://badmintonhq.co.uk/pages/brands) (adidas, Ashaway, Babolat, Carlton, HEAD, Karakal, Li-Ning, Victor, Yonex), [Central Sports](https://centralsports.co.uk/pages/brands) (Apacs, Hundred, JNICE, RSL), [FZ Forza](https://fz-forza.com/), and [Gosen Canada](https://www.gosencanada.com/). The atlas crops margins and fits each mark onto a banner face.
