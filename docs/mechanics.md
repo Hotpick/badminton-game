@@ -156,8 +156,12 @@ error that is inside reach. It is worked out **at release** and looks at both pa
   actually was at each tick (`trail`), so releasing after the best point has passed counts as **Late**;
 - **the part still to come:** checked against where the player stands now.
 
-If no point is in reach standing, the moment comes from the auto-lunge plan.
-The AI releases using the same function, so it is graded against the same moment.
+If no point is in reach standing, the moment comes from the auto-lunge plan
+(`World.idealContactTime` combines both). The moment used for the grade is the one visible **at the
+start of the release tick**, before the body moves (`seenIdeal`): in a lunge the body still travels
+forward during that tick, and the best point could jump from the shuttle coming over the net to a
+lower one ~0.3 s later, grading an on-time release as Early. The AI releases using the same
+function, so it is graded against the same moment.
 In practice: ±30 ms is Perfect, ±60 ms Good, ±120 ms Early/Late.
 A release about 0.2 s early on a clear is a whiff.
 
@@ -347,6 +351,11 @@ These describe the current numbers, not the design intent.
   After the fix: a proxy "novice" (0.4 s reaction, 110 ms timing noise, no tactics, no split-step)
   gets Perfect on 34% of hits and wins 20/60 rallies against Easy (it was 31/60).
   A proxy "casual" player wins 30/60 against Easy and 10/60 against Medium.
+- **Frames at the net (fixed on 2026-12-18).** The AI released by its own plan's time, and a lunge
+  moved the ideal moment by 0.2–0.5 s between the decision and the grade. Near-net contacts (tape
+  height to 0.4 m below) ended in a frame 7–9% of the time, all graded Early. Now the AI and the
+  grade use the same moment, seen before the body step: 2 frames in ~250 such contacts per level.
+  Level balance over 400 rallies: 334 / 377 / 321.
 - **AI levels (120 rallies each, after the fix):** Medium beats Easy 98/120, Hard beats Easy 110/120,
   Hard beats Medium 93/120. Before the fix these were 79, 97 and 78.
 - **Rally length:** about 12–13 shots on average between AIs (was 9–10 before the timing fix).

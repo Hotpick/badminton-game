@@ -267,8 +267,10 @@ export class AiPlayer implements Controller {
     if (this.holding && me.swing?.phase === 'charge' && me.swing.swingAt === null) {
       // Той самий ідеальний момент, за яким World оцінює таймінг (з урахуванням уже пройденого шляху).
       const delay = c.deception ? SWING.deceptionDelay : 0;
-      const ideal = w.idealSwingTime(me) ?? plan.hitAt;
-      const lateBail = now > plan.hitAt + 0.12;
+      // Біля сітки у випаді чи за застарілого плану `plan.hitAt` буває раніший за цей момент —
+      // тоді відпуск виходив на ~0.25 с зарано, і удар ставав рамкою.
+      const ideal = w.idealContactTime(me) ?? plan.hitAt;
+      const lateBail = now > ideal + 0.12;
       // Відпуск, поданий зараз, World зареєструє на наступному кроці.
       if (now + SIM_DT >= ideal - delay - plan.releaseOffset || lateBail) {
         this.holding = null; // відпуск

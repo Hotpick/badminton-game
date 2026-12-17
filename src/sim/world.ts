@@ -220,6 +220,8 @@ export class World {
 
   /** Ідеальний момент контакту для поточного замаху кожного гравця (абсолютний час). */
   private idealTime: [number | null, number | null] = [null, null];
+  /** `idealContactTime` на початку кроку, поки гравець заряджає (див. step). */
+  private seenIdeal: [number | null, number | null] = [null, null];
 
   playerOf(side: Side): PlayerState {
     return side === 1 ? this.players[0] : this.players[1];
@@ -257,6 +259,10 @@ export class World {
       const box = this.confine[i];
       if (!box) this.autoSplitStep(i as 0 | 1);
       const held = box ? { x: p.pos.x, y: p.pos.y } : null;
+      // Ідеал, який було видно, коли гравець вирішував відпустити (до кроку тіла). У випаді тіло за
+      // крок ще просувається, і найкраща точка може перескочити з раннього високого волана на пізній
+      // низький — тоді вчасний відпуск оцінило б як «рано» на ~0.3 с, і удар ставав рамкою.
+      this.seenIdeal[i] = p.swing?.phase === 'charge' && p.swing.swingAt === null ? this.idealContactTime(p) : null;
       // До подачі ноги стоять: ні кроків, ні стрибка/випаду.
       stepPlayer(p, box ? { ...input, move: { x: 0, y: 0 }, explosive: false, explosivePressed: false, lungePressed: false } : input, this.assist[i]);
       if (box && held) {
@@ -304,8 +310,7 @@ export class World {
     }
     if (p.swing?.phase === 'charge' && p.swing.swingAt === null) this.updateStroke(i);
     if (r.event === 'release' && p.swing) {
-      // Стоячи не дістати — ідеал там, де дістане (вже почалий чи ще запланований) випад.
-      this.idealTime[i] = this.idealSwingTime(p) ?? this.lungePlan(i, AUTO_LUNGE.lead + lead)?.t ?? null;
+      this.idealTime[i] = this.seenIdeal[i] ?? this.idealContactTime(p);
       const ideal = this.idealTime[i];
       // Асист таймінгу: якщо відпустив зарано — замах чекає до ідеального моменту.
       if (this.assist[i].autoTiming && ideal !== null && ideal - 0.02 > this.time) p.swing.swingAt = ideal - 0.02;
@@ -419,6 +424,17 @@ export class World {
    * Назад дивимось лише на IDEAL_LOOKBACK: волан, що давно пролетів повз (над гравцем біля сітки), — не той удар.
    * Цим самим моментом AI вирішує, коли відпустити кнопку.
    */
+  /**
+   * Ідеальний момент, за яким World оцінить таймінг відпуску, зробленого зараз: стоячи — `idealSwingTime`;
+   * стоячи не дістати — там, де дістане (вже почалий чи ще запланований) випад. Цим самим моментом
+   * AI вирішує, коли відпустити кнопку.
+   */
+  idealContactTime(p: PlayerState): number | null {
+    const i = this.players.indexOf(p) as 0 | 1;
+    const lead = SWING.windowEnd + (p.swing?.deception ? SWING.deceptionDelay : 0) + SIM_DT;
+    return this.idealSwingTime(p) ?? this.lungePlan(i, AUTO_LUNGE.lead + lead)?.t ?? null;
+  }
+
   idealSwingTime(p: PlayerState): number | null {
     if (this.shuttle.phase !== 'flight' || this.lastHitter === p.side) return null;
     const trail = this.trail[p.side === 1 ? 0 : 1];

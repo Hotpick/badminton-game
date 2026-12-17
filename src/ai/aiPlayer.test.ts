@@ -177,3 +177,27 @@ describe('AI knows the net height ladder (docs/specs/S001-court-positioning.md Â
     expect(drop('easy')).toBeLessThan(drop('hard'));
   });
 });
+
+describe('AI timing at the net', () => {
+  it('a lunging AI is graded by the ideal it saw, so its net replies are not frames', () => {
+    let near = 0;
+    let frames = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      const w = new World();
+      w.rand = seeded(seed * 7 + 1);
+      const ais = [new AiPlayer(w, 1, AI_LEVELS.hard, seeded(seed * 13 + 2)), new AiPlayer(w, -1, AI_LEVELS.hard, seeded(seed * 17 + 3))];
+      w.giveServe(1);
+      for (let t = 0, end = false; t < 40 && !end; t += SIM_DT) {
+        w.step([ais[0].poll(), ais[1].poll()]);
+        for (const e of w.drainEvents()) {
+          if (e.type === 'land') end = true;
+          if (e.type !== 'contact' || Math.abs(e.contact.y) > 1.0 || e.contact.z < 1.1) continue;
+          near++;
+          if (e.shot === 'frame') frames++;
+        }
+      }
+    }
+    expect(near).toBeGreaterThan(50);
+    expect(frames / near).toBeLessThan(0.03);
+  }, 60000);
+});
