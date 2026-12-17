@@ -60,31 +60,49 @@ function tube(g: Graphics, color: number, a: Point, b: Point, r0: number, r1: nu
 
 /** A bent, tapered limb. Lighting follows the contour around the joint. */
 function limb(
-  g: Graphics, a: Point, joint: Point, b: Point, width: [number, number, number],
+  g: Graphics, a: Point, joint: Point, b: Point, width: [number, number, number, number, number],
   unit: number, shade: number, skin: number, light: number,
 ): void {
-  const [r0, r1, r2] = width.map((r) => r * unit);
+  const [r0, upperRadius, r1, lowerRadius, r2] = width.map((r) => r * unit);
   const upper = axis(a, joint);
   const lower = axis(joint, b);
   const side = axis({ x: 0, y: 0 }, { x: upper.y + lower.y, y: -upper.x - lower.x });
   const n = side.x < 0 ? side : { x: -side.x, y: -side.y };
   const border = unit * 0.63;
-  tube(g, INK, a, joint, r0 + border, r1 + border);
-  tube(g, INK, joint, b, r1 + border, r2 + border);
-  ellipse(g, INK, joint, r1 + border, r1 + border);
-  ellipse(g, INK, b, r2 + border, r2 + border);
-  tube(g, shade, a, joint, r0, r1);
-  tube(g, shade, joint, b, r1, r2);
-  ellipse(g, shade, joint, r1, r1);
-  const lift = (p: Point, r: number) => offset(p, n.x * r, n.y * r);
   const upperMid = mix(a, joint, 0.31);
   const lowerMid = mix(joint, b, 0.29);
-  polygon(g, skin, lift(a, r0 * 0.68), lift(upperMid, r0 * 0.91),
-    lift(joint, r1 * 0.74), lift(lowerMid, r1 * 0.91), lift(b, r2 * 0.6),
-    lift(b, -r2 * 0.25), lift(lowerMid, -r1 * 0.32), lift(joint, -r1 * 0.18),
-    lift(upperMid, -r0 * 0.32), lift(a, -r0 * 0.44));
-  polygon(g, light, lift(upperMid, r0 * 0.78), lift(mix(a, joint, 0.7), r1 * 0.66),
-    lift(mix(a, joint, 0.65), r1 * 0.24), lift(upperMid, r0 * 0.35));
+  const upperSide = { x: upper.y, y: -upper.x };
+  const lowerSide = { x: lower.y, y: -lower.x };
+  const lift = (p: Point, side: Point, r: number) => offset(p, side.x * r, side.y * r);
+  const contour = (color: number, edge: number) => {
+    const root = r0 + edge;
+    const upperFull = upperRadius + edge;
+    const bend = r1 + edge;
+    const lowerFull = lowerRadius + edge;
+    const tip = r2 + edge;
+    polygon(g, color, lift(a, upperSide, root), lift(upperMid, upperSide, upperFull),
+      lift(joint, upperSide, bend), lift(joint, upperSide, -bend),
+      lift(upperMid, upperSide, -upperFull), lift(a, upperSide, -root));
+    polygon(g, color, lift(joint, lowerSide, bend), lift(lowerMid, lowerSide, lowerFull),
+      lift(b, lowerSide, tip), lift(b, lowerSide, -tip),
+      lift(lowerMid, lowerSide, -lowerFull), lift(joint, lowerSide, -bend));
+    ellipse(g, color, joint, r1 + edge, r1 + edge);
+  };
+  contour(INK, border);
+  ellipse(g, INK, b, r2 + border, r2 + border);
+  contour(shade, 0);
+  // Use each segment's cross-section so the skin fill stays inside a folded limb.
+  const lit = (side: Point) => side.x * n.x + side.y * n.y < 0 ? { x: -side.x, y: -side.y } : side;
+  const upperLit = lit(upperSide);
+  const lowerLit = lit(lowerSide);
+  const bendLight = lift(joint, n, r1 * 0.74);
+  const bendShade = lift(joint, n, -r1 * 0.18);
+  polygon(g, skin, lift(a, upperLit, r0 * 0.68), lift(upperMid, upperLit, upperRadius * 0.81),
+    bendLight, bendShade, lift(upperMid, upperLit, -upperRadius * 0.32), lift(a, upperLit, -r0 * 0.44));
+  polygon(g, skin, bendLight, lift(lowerMid, lowerLit, lowerRadius * 0.78), lift(b, lowerLit, r2 * 0.6),
+    lift(b, lowerLit, -r2 * 0.25), lift(lowerMid, lowerLit, -lowerRadius * 0.32), bendShade);
+  polygon(g, light, lift(upperMid, upperLit, upperRadius * 0.72), lift(mix(a, joint, 0.7), upperLit, r1 * 0.66),
+    lift(mix(a, joint, 0.65), upperLit, r1 * 0.24), lift(upperMid, upperLit, upperRadius * 0.35));
 }
 
 export function paintAthlete(g: Graphics, pose: Pose, pal: PlayerPalette, p: PlayerState, ppm: number, camera?: AthleteCamera): void {
@@ -138,7 +156,7 @@ export function paintAthlete(g: Graphics, pose: Pose, pal: PlayerPalette, p: Pla
     });
     const hem = mix(h, k, 0.57);
     const ankle = shoe(-0.02, 0, 0.065);
-    limb(g, hem, k, ankle, [1.95, 1.46, 0.87], u, skinShade, pal.skin, skinLight);
+    limb(g, hem, k, ankle, [2.22, 2.04, 1.48, 1.78, 0.84], u, skinShade, pal.skin, skinLight);
     const sock = mix(k, ankle, 0.73);
     tube(g, INK, sock, ankle, 1.58 * u, 1.36 * u);
     tube(g, 0xa2b4c6, sock, ankle, 1.13 * u, 0.98 * u);
@@ -162,10 +180,12 @@ export function paintAthlete(g: Graphics, pose: Pose, pal: PlayerPalette, p: Pla
     tube(g, 0x9ca8b8, shoe(0.066, -0.035, 0.105), shoe(0.066, 0.035, 0.105), 0.24, 0.24);
 
     const thigh = axis(h, k);
-    const top = offset(h, -thigh.x * u, -thigh.y * u);
-    tube(g, INK, top, hem, 3.03 * u, 2.4 * u);
-    tube(g, pal.shorts, top, mix(hem, h, 0.04), 2.53 * u, 1.93 * u);
+    const top = offset(h, -thigh.x * 0.65 * u, -thigh.y * 0.65 * u);
     const seam = (t: number, d: number) => offset(mix(top, hem, t), thigh.y * d * u, -thigh.x * d * u);
+    polygon(g, INK, seam(0, -2.02), seam(0.23, -3.2), seam(1, -2.64),
+      seam(1, 2.64), seam(0.23, 3.2), seam(0, 2.02));
+    polygon(g, pal.shorts, seam(0.05, -1.87), seam(0.25, -2.69), seam(0.95, -2.13),
+      seam(0.95, 2.13), seam(0.25, 2.69), seam(0.05, 1.87));
     polygon(g, shortLight, seam(0.19, -1.95), seam(0.29, -0.65),
       seam(0.75, -0.5), seam(0.91, -1.49));
     polygon(g, shortShade, seam(0.52, 1.95), seam(0.92, 1.68), seam(0.92, -0.8), seam(0.74, 0.89));
@@ -208,7 +228,7 @@ export function paintAthlete(g: Graphics, pose: Pose, pal: PlayerPalette, p: Pla
     const e = projectPoint(pose[`elbow${side}`]);
     const h = projectPoint(pose[`hand${side}`]);
     const end = mix(sh, e, 0.37);
-    limb(g, end, e, h, [1.65, 1.28, 0.91], u, skinShade, pal.skin, skinLight);
+    limb(g, end, e, h, [1.87, 1.84, 1.22, 1.46, 0.88], u, skinShade, pal.skin, skinLight);
     if (side === 'R') {
       tube(g, 0xeaf0e9, mix(e, h, 0.74), mix(e, h, 0.88), u, u);
       ellipse(g, INK, h, 1.55 * u, 1.62 * u);
@@ -225,12 +245,16 @@ export function paintAthlete(g: Graphics, pose: Pose, pal: PlayerPalette, p: Pla
       ellipse(g, skinLight, offset(h, -0.31 * u, -0.35 * u), 0.53 * u, 0.48 * u);
     }
 
-    const cap = mix(sh, e, 0.08);
-    tube(g, INK, cap, end, 2.48 * u, 1.85 * u);
-    ellipse(g, INK, cap, 2.48 * u, 2.09 * u);
-    ellipse(g, pal.shirt, cap, 1.97 * u, 1.55 * u);
-    tube(g, side === 'L' ? pal.shirt : jerseyShade, cap, end, 1.95 * u, 1.45 * u);
-    tube(g, trim, mix(cap, end, 0.77), end, 1.52 * u, 1.38 * u);
+    const upper = axis(sh, e);
+    const cap = offset(sh, -upper.x * 1.45 * u, -upper.y * 1.45 * u);
+    const sleeve = (t: number, width: number) =>
+      offset(mix(cap, end, t), upper.y * width * u, -upper.x * width * u);
+    polygon(g, INK, sleeve(0, -1.48), sleeve(0.34, -2.63), sleeve(1, -2.3),
+      sleeve(1, 2.3), sleeve(0.34, 2.63), sleeve(0, 1.48));
+    polygon(g, side === 'L' ? pal.shirt : jerseyShade, sleeve(0.09, -1.26),
+      sleeve(0.36, -2.13), sleeve(1, -1.74), sleeve(1, 1.74),
+      sleeve(0.36, 2.13), sleeve(0.09, 1.26));
+    tube(g, trim, mix(cap, end, 0.84), end, 1.78 * u, 1.7 * u);
   }
 
   function torso(): void {
@@ -241,37 +265,54 @@ export function paintAthlete(g: Graphics, pose: Pose, pal: PlayerPalette, p: Pla
     // A foreshortened shoulder line can run along the spine in a deep lunge.
     // Keep the jersey cross-section transverse even at that camera angle.
     const across = axis({ x: 0, y: 0 }, { x: -up.y + slope * span.x, y: up.x + slope * span.y });
-    const shWidth = Math.max(3.2, Math.hypot(shL.x - shR.x, shL.y - shR.y) / (2 * u) - profile * 0.6);
-    const hipWidth = Math.max(2.7 * u, Math.abs(hipR.x - hipL.x) / 2) / u;
+    // Keep side-on rib cage and pelvis volume as the sockets foreshorten.
+    const halfSpan = (left: Point, right: Point) =>
+      ((right.x - left.x) * across.x + (right.y - left.y) * across.y) / (2 * u);
+    const shWidth = Math.hypot(halfSpan(shL, shR) * 0.91, 3.0);
+    const hipWidth = Math.hypot(halfSpan(hipL, hipR) * 0.85, 2.5);
+    const chestWidth = shWidth * 0.95;
+    const waistWidth = hipWidth * 0.94;
+    const ribsWidth = (chestWidth + waistWidth) * 0.5;
     const at = (t: number, x: number) => {
       const center = mix(shoulder, hip, t);
       const fold = Math.max(0, t - 0.52) * sway;
       return offset(center, across.x * (x + fold) * u, across.y * (x + fold) * u);
     };
+    const sections = [
+      [-0.13, shWidth * 0.52, 0],
+      [-0.03, shWidth, 0.9],
+      [0.19, chestWidth, 1],
+      [0.43, ribsWidth, 0.8],
+      [0.73, waistWidth, 0.65],
+      [0.95, hipWidth, 0.75],
+      [1.035, hipWidth * 0.85, 0.65],
+    ];
     const contour = (edge: number) => [
-      at(-0.12, -shWidth * 0.66), at(-0.02, -shWidth - edge), at(0.25, -shWidth - edge * 0.8),
-      at(0.69, -hipWidth - edge * 0.62), at(0.96, -hipWidth - edge * 0.75),
-      at(1.04, -hipWidth * 0.56), at(1.03, hipWidth + edge * 0.55),
-      at(0.81, hipWidth + edge * 0.5), at(0.46, shWidth * 0.74 + edge * 0.74),
-      at(0.17, shWidth + edge), at(-0.03, shWidth * 0.95 + edge),
-      at(-0.14, shWidth * 0.46),
+      ...sections.map(([t, width, inset]) => at(t, -width - inset * edge)),
+      ...sections.slice().reverse().map(([t, width, inset]) => at(t, width + inset * edge)),
     ];
     const neck = offset(shoulder, up.x * 0.35 * u, up.y * 0.35 * u);
-    tube(g, INK, neck, head, 1.9 * u, 1.86 * u);
-    tube(g, skinShade, neck, head, 1.44 * u, 1.4 * u);
+    tube(g, INK, neck, head, 1.85 * u, 1.67 * u);
+    tube(g, skinShade, neck, head, 1.39 * u, 1.21 * u);
     tube(g, pal.skin, offset(neck, -u * 0.4, 0), offset(head, -u * 0.25, 0), 0.52 * u, 0.73 * u);
-    polygon(g, INK, ...contour(1.41).map((pt, i) => offset(pt, 0, (i < 2 || i > 9 ? -0.36 : 0.36) * u)));
+    polygon(g, INK, ...contour(1.41).map((pt, i) => {
+      const section = Math.min(i, sections.length * 2 - 1 - i);
+      const edge = section === 0 ? 0.36 : section === sections.length - 1 ? -0.36 : 0;
+      return offset(pt, up.x * edge * u, up.y * edge * u);
+    }));
     polygon(g, jerseyShade, ...contour(0.83));
     polygon(g, pal.shirt, at(-0.065, -shWidth * 0.65), at(0.035, -shWidth - 0.58),
-      at(0.24, -shWidth - 0.53), at(0.71, -hipWidth - 0.38), at(0.91, -hipWidth - 0.21),
+      at(0.19, -chestWidth - 0.53), at(0.43, -ribsWidth - 0.34),
+      at(0.73, -waistWidth - 0.38), at(0.91, -hipWidth - 0.21),
       at(0.97, hipWidth * 0.32), at(0.64, hipWidth * 0.73), at(0.27, shWidth * 0.79),
       at(0.028, shWidth * 0.66), at(-0.075, shWidth * 0.39));
     polygon(g, jerseyLight, at(0.02, -shWidth * 0.76), at(0.12, -shWidth * 0.95),
       at(0.23, -shWidth * 0.61), at(0.23, -0.61), at(0.17, -0.18), at(0.093, -1.65));
     polygon(g, pal.shirtDark, at(0.51, shWidth * 0.52), at(0.67, hipWidth * 0.82),
       at(0.92, hipWidth * 0.36), at(0.82, -hipWidth * 0.12));
-    polygon(g, trim, at(0.25, -shWidth - 0.55), at(0.55, -hipWidth - 0.46),
-      at(0.78, -hipWidth - 0.46), at(0.68, -hipWidth + 0.14), at(0.46, -shWidth * 0.82));
+    polygon(g, trim, at(0.25, -(chestWidth * 0.75 + ribsWidth * 0.25) - 0.48),
+      at(0.43, -ribsWidth - 0.39), at(0.77, -waistWidth - 0.43),
+      at(0.68, -waistWidth - 0.06), at(0.46, -ribsWidth + 0.29));
     polygon(g, pal.shirtDark, at(-0.11, -1.8), at(-0.13, 1.8), at(0.06, 1.36),
       at(0.113, 0.05), at(0.069, -1.38));
     polygon(g, trim, at(-0.068, -1.46), at(0.03, 0), at(-0.077, 1.5),
@@ -297,8 +338,8 @@ export function paintAthlete(g: Graphics, pose: Pose, pal: PlayerPalette, p: Pla
     const tilt = pose.gazeZ * 0.65;
     const at = (x: number, y: number) => {
       const tuft = Math.max(0, -y - 2.5);
-      return offset(head, (x + turn * y * 0.09 + tuft * sway * 0.27) * u,
-        (y - tilt * x * turn * 0.19 + tuft * p.vz * 0.08) * u);
+      return offset(head, (x + turn * y * 0.09 + tuft * sway * 0.27) * 0.93 * u,
+        ((y - tilt * x * turn * 0.19 + tuft * p.vz * 0.08) * 0.91 + 0.22) * u);
     };
     const shape = (color: number, points: [number, number][]) =>
       polygon(g, color, ...points.map(([x, y]) => at(x, y)));
