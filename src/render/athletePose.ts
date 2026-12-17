@@ -175,6 +175,8 @@ export class AthletePose {
   private cross = 0;
   private back = 0;
   private kickFrom = -1;
+  /** Атлетична стійка, поки волан у повітрі (0..1). */
+  private alert = 0;
 
   sample(p: PlayerState, alpha: number, shuttle: Vec3 | null, serving: boolean, hit: Hit | null, reaction: Reaction | null, interception: Interception | null = null, receiving = false): Pose {
     const local = (right = 0, forward = 0, up = 0) => v3(p.side * right, -p.side * forward, up);
@@ -277,8 +279,16 @@ export class AthletePose {
     const landing = recovering && p.modeDuration === PLAYER.jumpRecover ? Math.sin(Math.PI * clamp(mt / PLAYER.jumpRecover)) : 0;
     const loaded = clamp(p.loaded / PLAYER.loadedTime);
     const split = p.mode === 'split' ? smooth(0, 0.14, mt) : loaded;
+    const splitHop = p.mode === 'split' ? Math.sin(Math.PI * clamp(mt * GRAVITY / (2 * PLAYER.splitVz))) : 0;
     const stance = 1 - Math.max(lunge, air, split, landing);
     const ready = this.ready * stance * (1 - moving);
+    // Поки волан у повітрі, гравець тримає атлетичну стійку: коліна зігнуті, центр мас нижче,
+    // ракетка перед тілом. Після розіграшу (волан на підлозі) — знову вільна стійка.
+    const alertGoal = shuttle && shuttle.z > 0.05 && !serving && !receiving && p.mode !== 'jump' ? 1 : 0;
+    this.alert += (alertGoal - this.alert) * (reset ? 1 : 1 - Math.exp(-5 * Math.max(0, dt)));
+    const athletic = this.alert * (1 - this.ready) * stance;
+    // Повільне перенесення ваги з ноги на ногу у стійці (≈0.2 Гц), щоб поза не застигала.
+    const sway = Math.sin(now * 1.27 + 1.9 * p.side) * (1 - moving) * stance;
     const pump = beat * moving * stance;
     const emote = reaction ? smooth(0.045, 0.31, reaction.age) * (1 - smooth(1.35, 1.75, reaction.age)) : 0;
     const win = reaction?.won ? emote : 0;
@@ -302,14 +312,20 @@ export class AthletePose {
     const swingTime = sw?.phase === 'swing' ? sw.t - delay : 0;
     // Вікно контакту відкривається вже на наступному кроці після відпуску.
     const lead = sw?.swingAt != null ? 0.036 + Math.min(0.041, sw.swingAt - sw.releasedAt) : 0;
-    const follow = hit ? smooth(0, spec.duration, hit.age) :
+    // Після контакту ракетка не зупиняється: проводка стартує зі швидкістю, що залежить від сили
+    // удару (крива Ерміта з початковим нахилом `kick`), і плавно гальмує до кінцевої пози.
+    const kick = Math.min(1, 1.2 * spec.coil);
+    const ft = hit ? clamp(hit.age / spec.duration) : 0;
+    const follow = hit ? kick * (ft ** 3 - 2 * ft * ft + ft) + 3 * ft * ft - 2 * ft ** 3 :
       sw?.phase === 'recover' ? 1 : smooth(0.07, SWING.windowEnd, swingTime);
     const release = hit ? 1 : sw?.phase === 'recover' ? 1 :
       sw?.phase === 'charge' && sw.swingAt !== null ? smooth(-lead, 0.044, p.time - sw.swingAt - delay) :
       sw?.phase === 'swing' ? smooth(-lead, 0.044, swingTime) : 0;
     const recover = hit ? smooth(spec.duration * 0.86, 0.275 + 0.15 * spec.coil, hit.age) :
       sw?.phase === 'recover' ? smooth(0, SWING.recover, sw.t) : 0;
-    const load = hit ? 1 : sw?.phase === 'charge' ? Math.max(release, smooth(0, 0.125, sw.t)) : sw ? 1 : air * 0.88;
+    // Короткі удари готуються спокійніше: ракетка виходить уперед за ~0.22 с, а не ривком.
+    const gentle = 1 - smooth(0.2, 0.5, spec.coil);
+    const load = hit ? 1 : sw?.phase === 'charge' ? Math.max(release, smooth(0, 0.125 + 0.1 * gentle, sw.t)) : sw ? 1 : air * 0.88;
     const action = (serving ? 1 : load) * (1 - recover);
     // Вага overhead-підготовки для замаху, тип якого ще не визначено.
     const lift = high || low || serve ? 0 : this.overhead;
@@ -329,8 +345,15 @@ export class AthletePose {
     const opposite = high ? smooth(0, 0.72, pivot * (fore ? 1 : -1)) : 0;
     // У задній зоні замах над головою продовжує бічний розворот, а не скасовує його.
     const windupYaw = (fore ? -0.96 + (high ? 0.45 * pivot * facing : 0) : 1.34) * (1 - opposite) + 0.42 * pivot * opposite;
-    const turn = windupYaw * prep * coil + (fore ? 0.38 : 1.15 + 0.5 * back) * contact
-      + (fore ? 0.91 : -0.24) * finishWeight * coil;
+    const twist = (prepWeight: number, contactWeight: number) => windupYaw * prepWeight * coil
+      + (fore ? 0.38 : 1.15 + 0.5 * back) * contactWeight + (fore ? 0.91 : -0.24) * finishWeight * coil;
+    const turn = twist(prep, contact);
+    // Кінетичний ланцюг: таз розкручується першим, груди — із запізненням. Над головою плечі
+    // заводяться далі за таз, тож у замаху видно скрутку плечі–таз, яка розкручується до контакту.
+    const lagged = release * release;
+    const prepChest = action * (1 - lagged);
+    const turnChest = twist(prepChest, action * lagged * (1 - follow))
+      - (high && fore ? 0.2 * coil * prepChest * (1 - back) : 0);
     const reachYaw = 0.22 + 0.69 * Math.acos(clamp(ld.x * p.side, -1, 1));
     // Замах заміщує розворот під час відступу. Не додаємо два повні повороти.
     // У справжньому бекхенді спина до сітки тримається й під час замаху.
@@ -338,7 +361,7 @@ export class AthletePose {
     const stepYaw = reachYaw * lunge;
     const hipsGoal = clamp(1.48 * approachYaw + 0.13 * pump + 0.66 * turn
       - 0.32 * scissors + stepYaw - 0.38 * ready, -1.55, 2.35);
-    const chestGoal = -0.3 * ready + 1.32 * approachYaw - 0.12 * pump + turn - 0.21 * scissors
+    const chestGoal = -0.3 * ready + 1.32 * approachYaw - 0.12 * pump + turnChest - 0.21 * scissors
       - 0.13 * gazeX * p.side + stepYaw * (0.78 - 0.32 * action);
     // Відштовхування починається тазом. Плечі можуть випередити його під час
     // удару, але залишаються в межах одного повороту й не стрибають між кадрами.
@@ -355,8 +378,16 @@ export class AthletePose {
     const hipAxis = local(Math.cos(hipYaw) * 0.121, Math.sin(hipYaw) * 0.121, -0.018 * pump);
     const deep = target ? smooth(1.12, 0.12, target.z - base.z) * contact : 0;
     const impact = loaded * smooth(0, 0.047, (1 - loaded) * PLAYER.loadedTime);
+    // Прискорення (різниця між миттєвою і згладженою швидкістю): у нього нахиляється тулуб
+    // і трохи опускається таз на відштовхуванні.
+    const push = sub(velocity, this.velocity);
+    const pushing = clamp(len(push) / 1.1) * (p.mode === 'ground' || recovering ? 1 : 0);
+    const grounded = p.mode === 'ground' ? 1 - lunge : 0;
     const crouch = 0.104 * lunge + 0.213 * loadKnee + 0.105 * landing + 0.097 * impact + 0.064 * this.braking
-      + 0.047 * (1 - p.balance) + 0.093 * deep * (1 - lunge) + 0.075 * ready;
+      + 0.047 * (1 - p.balance) + 0.093 * deep * (1 - lunge) + 0.075 * ready
+      // Над головою ноги розгинаються в контакт: присід стійки й завантаження зникають до удару.
+      + 0.048 * athletic * (1 - 0.6 * run) * (1 - (contact + finishWeight) * Number(high))
+      + 0.03 * prep * Number(high) * grounded + 0.02 * pushing;
     const bounce = 0.034 * (1 - 2 * beat * beat) * moving * stance + 0.008 * breath;
     // Ножиці: удар над головою з землі в задній зоні (гравець боком). Ноги відриваються в момент
     // контакту, права (задня) летить уперед, ліва назад; приземлення — права попереду.
@@ -366,7 +397,7 @@ export class AthletePose {
     const kickT = this.kickAt >= 0 ? Math.max(0, now - this.kickAt) / KICK : 2;
     const kicking = kickT >= 0 && kickT < 1 && p.mode === 'ground';
     const hop = kicking ? Math.sin(Math.PI * kickT) : 0;
-    let hip = add(base, local(0.029 * pump, -0.038, 0.889 + bounce - crouch + 0.045 * air + 0.044 * win + 0.05 * hop));
+    let hip = add(base, local(0.029 * pump + 0.013 * sway, -0.038, 0.889 + bounce - crouch + 0.045 * air + 0.044 * win + 0.05 * hop));
     hip = add(hip, ld, 0.065 * lunge + 0.112 * loadKnee);
     const hipL = sub(hip, hipAxis);
     const hipR = add(hip, hipAxis);
@@ -374,7 +405,8 @@ export class AthletePose {
     // Кожна стопа зберігає і точку опори на корті, і напрямок носка.
     // Змінюємо їх тільки при перенесенні ноги, навіть коли гравець гальмує.
     const sockets = [hipL, hipR];
-    const spread = 0.286 - 0.134 * moving + 0.156 * chasse + 0.078 * this.braking - 0.08 * ready;
+    const spread = 0.286 - 0.134 * moving + 0.156 * chasse + 0.078 * this.braking - 0.08 * ready
+      + 0.05 * athletic * (1 - moving);
     // Над головою в задній зоні стопи лишаються в боковій стійці (ліва попереду),
     // поки таз розкручується до контакту: удар іде над поставленими ногами.
     const approachStance = 1.48 * pivot * facing * (1 - lunge);
@@ -478,7 +510,9 @@ export class AthletePose {
       if (airborne) {
         const rise = smooth(0, p.mode === 'jump' ? 0.16 : 0.125, mt);
         const start = add(f.start, sub(base, this.launch ?? base));
-        const flightFoot = add(home(s), local(0, -s * 0.34 * scissors, air * (0.19 - s * 0.065)));
+        // Split-step — справжній підскок: стопи відриваються майже на висоту таза й трохи підтягуються.
+        const hopZ = p.mode === 'split' ? Math.max(0, base.z - 0.006) * 0.85 + 0.016 * splitHop : 0;
+        const flightFoot = add(home(s), local(0, -s * 0.34 * scissors, air * (0.19 - s * 0.065) + hopZ));
         if (jumpSmash > 0) {
           // Ціль відносно таза: гомілки йдуть назад, а права й ліва стопи трохи рознесені.
           const raisedHeel = add(add(socket, face, -0.51 + s * 0.025), across, s * 0.045);
@@ -510,6 +544,9 @@ export class AthletePose {
           const lane = add(base, v3(-ld.y, ld.x), s * 0.133);
           const target = add(lane, ld, leadFoot ? 0.805 : -0.726);
           point = lerp(f.start, target, progress);
+          // Ціль їде разом із тазом. Задня стопа перед постановкою вже не їде вперед, а лише
+          // опускається на носок. Передня п'ята доїжджає до цілі: інакше випад коротшає.
+          if (!leadFoot && progress > 0.88 && !firstLunge) point = v3(f.point.x, f.point.y, point.z);
           point.z += (leadFoot ? 0.151 : 0.085) * Math.sin(Math.PI * progress);
           yaw = Math.atan2(ld.x * p.side, -ld.y * p.side) - (leadFoot ? 0 : 1.48);
           swinging = progress > 0;
@@ -527,10 +564,13 @@ export class AthletePose {
       } else if (f.duration > 0) {
         // Прогнозуємо приземлення за швидкістю гравця. Після зміни напрямку
         // переплановуємо лише решту дуги, не пересуваючи точку відштовхування.
-        const prev = smooth(0, f.duration, f.elapsed);
+        // Стопа доходить до місця опори трохи раніше, ніж торкається підлоги:
+        // останні 14% кроку вона лише опускається, без ковзання по корту.
+        const settle = 0.86;
+        const prev = smooth(0, f.duration * settle, f.elapsed);
         f.elapsed = Math.min(f.duration, f.elapsed + dt);
         const t = f.elapsed / f.duration;
-        const progress = smooth(0, 1, t);
+        const progress = smooth(0, settle, t);
         const ahead = f.duration - f.elapsed + 0.059;
         const target = add(home(s), velocity, ahead);
         point = lerp(f.point, target, (progress - prev) / Math.max(1e-8, 1 - prev));
@@ -575,13 +615,16 @@ export class AthletePose {
     const kneeR = joint(hipR, footR, toeDirR, 0.47, 0.50);
 
     let lean = local(0.038 * pump - 0.088 * sign * prep * Number(high),
-      0.116 + 0.06 * ready + 0.079 * loss - 0.105 * win - 0.105 * prep * Number(high) + 0.108 * finishWeight * coil);
+      0.116 + 0.06 * ready + 0.035 * athletic + 0.079 * loss - 0.105 * win - 0.105 * prep * Number(high)
+        + (0.108 + 0.06 * Number(high)) * finishWeight * coil);
     lean = add(lean, direction, (0.15 * run * (1 - 0.65 * prep) - 0.158 * this.braking) * (1 - lunge));
-    lean = add(lean, ld, 0.266 * lunge);
+    lean = add(lean, push, 0.075 * (1 - lunge));
+    // Випад: тулуб нахилений, але груди відкриті й спина пряма — не «складаємося» над коліном.
+    lean = add(lean, ld, 0.205 * lunge);
     if (target && contact > 0) {
       const reach = sub(target, hip);
       reach.z = 0;
-      lean = lerp(lean, scale(unit(reach), 0.145 + 0.23 * deep + 0.16 * lunge), contact * smooth(0.53, 1.25, len(reach)));
+      lean = lerp(lean, scale(unit(reach), 0.145 + 0.23 * deep + 0.07 * lunge), contact * smooth(0.53, 1.25, len(reach)));
     }
     lean = limit(lean, 0.457);
     this.lean = lean = reset ? lean : add(this.lean, limit(sub(lean, this.lean), 3.6 * dt));
@@ -599,6 +642,9 @@ export class AthletePose {
     const counter = lunge * (1 - leftReach);
     free = lerp(free, add(local(-0.105, -0.17, -0.08), ld, -0.535), counter);
     free = add(free, local(-1.09 * counter * (1 - lunge)));
+    // Вільна рука в атлетичній стійці трохи піднята вперед для балансу, у split-step розводиться.
+    free = lerp(free, local(-0.25, 0.31, -0.19), athletic * (1 - action) * (1 - moving));
+    free = add(free, local(-0.05, 0.02, 0.07), splitHop * (1 - action));
     free = lerp(free, local(0.27 * pivot, 0.36, -0.04 + 0.085 * pump), sideways * (1 - action));
     free = lerp(free, local(-0.24, 0.34, -0.02), ready);
     const guide = high && fore ? local(-0.105, 0.336, 0.509) : local(-0.295, fore ? 0.33 : -0.28, -0.146);
@@ -631,10 +677,32 @@ export class AthletePose {
     elbowL = left.elbow;
     handL = left.hand;
 
+    // Куди цілиться удар (відносно правого плеча) і де буде кисть у контакті.
+    const nominal = high ? local(0.16 * sign, 0.38, 1.04) :
+      low ? local(0.4 * sign, 0.675, -0.77) : local(0.62 * sign, 0.654, -0.115);
+    const preview = !hit && interception ? sub(interception.point, shR) : null;
+    const approachWeight = interception && preview && len(preview) < 1.5
+      ? (1 - smooth(0.005, 0.12, interception.seconds)) * (sw?.swingAt == null ? 0.86 : 1)
+      : 0;
+    const reachable = target !== null && len(sub(target, shR)) < 1.46;
+    const aim = hit ? sub(hit.point, shR) : preview && approachWeight > 0 ? preview :
+      reachable ? sub(target, shR) : nominal;
+    const aimed = hit !== null || approachWeight > 0 || reachable;
+    const wristPole = serve && shot !== 'serve-high' ? local(1, 0.14, 0.22) :
+      local(0.34 * sign, 0.21, high ? -0.54 : -0.96);
+    const extension = clamp(len(aim) - SHAFT + 0.065, Math.max(0.365, SHAFT - len(aim) + 0.005), ARM);
+    const wrist = joint(v3(), aim, wristPole, extension, SHAFT);
+    const strike = unit(sub(aim, wrist));
+
     let grip = local(0.134 + 0.047 * chasse, 0.327 + 0.18 * pump, -0.249 - 0.072 * pump + 0.013 * breath);
     let shaft = unit(local(0.363, 0.47, 0.809 + gazeZ * 0.19));
     grip = lerp(grip, add(local(0.045, 0, -0.286), ld, 0.566), lunge);
     shaft = lerp(shaft, add(ld, local(0, 0, -0.22)), lunge);
+    // Атлетична стійка: ракетка перед тілом на рівні грудей, головка вгору.
+    const front = athletic * (1 - action) * (1 - 0.6 * moving);
+    grip = lerp(grip, local(0.105, 0.37, -0.185 + 0.012 * breath), front);
+    shaft = lerp(shaft, unit(local(0.17, 0.5, 0.85)), front);
+    grip = add(grip, local(0, 0.03, 0.06), splitHop * (1 - action));
     grip = lerp(grip, local(-0.26 * pivot, -0.23, 0.095 + 0.08 * pump), sideways * (1 - action));
     shaft = lerp(shaft, local(-0.36 * pivot, -0.32, 0.88), sideways * (1 - action));
     grip = lerp(grip, local(0.2, 0.34, 0.1), ready);
@@ -658,14 +726,29 @@ export class AthletePose {
         cock = lerp(cock, fore ? local(-0.32, -0.91, -0.26 * coil) : local(-0.79, -0.38, -0.43), lift);
       }
     }
-    // Справжній бекхенд (у системі грудей): кисть перед грудьми ближче до лівого плеча,
-    // лікоть угору в бік волана, обід опущений за спину.
+    // Справжній бекхенд (у системі грудей): кисть біля лівого боку голови, лікоть угору в бік
+    // волана, обід опущений за спину. Звідси передпліччя встигає розігнатися до контакту,
+    // і ракетка не розтягується (раніше кисть у кадрі контакту була за 1.04 м від волана).
     const chestRight = local(Math.cos(chestYaw), Math.sin(chestYaw));
     const chestFront = local(-Math.sin(chestYaw), Math.cos(chestYaw));
     const bodyFrame = (r: number, f: number, u: number) => add(add(scale(chestRight, r), chestFront, f), v3(0, 0, u));
     if (back > 0 && !serve) {
-      wind = lerp(wind, bodyFrame(-0.3, 0.2, 0.05), back);
+      wind = lerp(wind, bodyFrame(-0.19, 0.1, 0.41), back);
       cock = lerp(cock, bodyFrame(-0.2, -0.3, -0.9), back);
+    }
+    // Короткі удари (сітка, коротка подача, блок, підставка): ракетка готується рано й близько
+    // за точкою контакту, тож сам удар — короткий контрольований рух без зайвого замаху.
+    // Лише коли контакт попереду: волан збоку чи позаду корпусу (випад повз нього) так не грають.
+    const compact = aimed ? gentle * smooth(0.3, 0.5, -p.side * aim.y) : 0;
+    if (compact > 0) {
+      // Кисть відходить назад уздовж лінії ракетки, але не ближче до плеча, ніж у контакті:
+      // рука не складається до упору, і після контакту передпліччя не «вистрілює».
+      // Поки волан далеко, кисть чекає перед тілом (не далі 0.5 м від плеча), головка ракетки вгорі.
+      const back13 = add(wrist, strike, -0.13);
+      // Подача: короткий маятник — кисть на півдорозі до контакту, головка ракетки внизу позаду.
+      const servePrep = serve ? 0.8 : 1;
+      wind = lerp(wind, limit(scale(unit(back13), Math.max(len(back13), len(wrist))), 0.5), compact * servePrep);
+      cock = lerp(cock, serve ? add(strike, local(0, -0.5, 0)) : add(strike, v3(0, 0, 1.1)), compact * servePrep);
     }
     grip = lerp(grip, wind, prep);
     shaft = lerp(shaft, unit(cock), prep);
@@ -680,29 +763,16 @@ export class AthletePose {
 
     // Розв'язуємо трикутник плече–кисть–обід у точці контакту, навіть під час випаду.
     // Дуга проводки йде попереду тіла, а не навпростець крізь нього.
-    const nominal = high ? local(0.16 * sign, 0.38, 1.04) :
-      low ? local(0.4 * sign, 0.675, -0.77) : local(0.62 * sign, 0.654, -0.115);
-    const preview = !hit && interception ? sub(interception.point, shR) : null;
-    const approachWeight = interception && preview && len(preview) < 1.5
-      ? (1 - smooth(0.005, 0.12, interception.seconds)) * (sw?.swingAt == null ? 0.86 : 1)
-      : 0;
-    const aim = hit ? sub(hit.point, shR) : preview && approachWeight > 0 ? preview :
-      target && len(sub(target, shR)) < 1.46 ? sub(target, shR) : nominal;
     if (contact > 0 || approachWeight > 0) {
-      const reach = len(aim);
-      const pole = serve && shot !== 'serve-high' ? local(1, 0.14, 0.22) :
-        local(0.34 * sign, 0.21, high ? -0.54 : -0.96);
-      const extension = clamp(reach - SHAFT + 0.065, Math.max(0.365, SHAFT - reach + 0.005), ARM);
-      const wrist = joint(v3(), aim, pole, extension, SHAFT);
       const arc = 4 * follow * (1 - follow) * coil;
       grip = add(grip, wrist, contact);
       grip = add(grip, local(0, 0.265, high ? 0.08 : 0), arc * action);
-      shaft = add(shaft, unit(sub(aim, wrist)), contact);
+      shaft = add(shaft, strike, contact);
       shaft = add(shaft, local(0, 0.63, 0), arc * action);
       // Move the wrist and racket together toward the forecast contact.
       const anticipation = approachWeight * (1 - contact);
       grip = lerp(grip, wrist, anticipation);
-      shaft = lerp(shaft, unit(sub(aim, wrist)), anticipation);
+      shaft = lerp(shaft, strike, anticipation);
     }
     grip = lerp(grip, local(0.414, 0.073, 0.315), win);
     shaft = lerp(shaft, local(0.29, 0.01, 0.96), win);
@@ -711,7 +781,14 @@ export class AthletePose {
     const targetHand = add(shR, limit(grip, ARM));
     let elbowPole = lerp(local(0.79, -0.45, -1), local(0.95, -0.71, 0.09), high ? prep : lift * prep);
     elbowPole = lerp(elbowPole, bodyFrame(0.3, 0.6, 0.7), back * prep);
-    const targetElbow = joint(shR, targetHand, elbowPole, 0.325, 0.348);
+    let targetElbow = joint(shR, targetHand, elbowPole, 0.325, 0.348);
+    // Лікоть веде удар: ще в замаху плече виходить у положення контакту, а передпліччя
+    // з ракеткою лишається позаду й наздоганяє його на розгоні. У бекхенді це головне джерело руху.
+    const elbowLead = aimed && !hit ? (0.32 * Number(high) * (1 - back) + 0.7 * back) * (1 - compact) * action * (1 - follow) : 0;
+    if (elbowLead > 0) {
+      const strikeElbow = add(shR, joint(v3(), wrist, local(0.79, -0.45, -1), 0.325, 0.348));
+      targetElbow = lerp(targetElbow, strikeElbow, elbowLead);
+    }
     const right = this.right = poseArm(shR, targetElbow, targetHand, reset ? null : this.right, dt, 21);
     const { elbow: elbowR, hand: handR } = right;
     shaft = add(shaft, sub(targetHand, handR), contact / SHAFT);

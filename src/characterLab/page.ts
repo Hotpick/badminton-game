@@ -186,7 +186,13 @@ async function start() {
   status.textContent = '';
   capture.disabled = false;
   Object.assign(window, {
-    characterLab: { seek, getState },
+    characterLab: {
+      seek, getState,
+      /** Unprojected 3D poses and player states of one clip, for motion metrics. */
+      clip: (animation: Animation) => buildClip(animation).map(({ player, pose }) => ({
+        pose, pos: player.pos, z: player.z, mode: player.mode, time: player.time,
+      })),
+    },
     render_game_to_text: () => JSON.stringify(getState()),
     advanceTime: (ms: number) => {
       if (!Number.isFinite(ms) || ms < 0) return;

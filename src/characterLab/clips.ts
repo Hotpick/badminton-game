@@ -1,16 +1,17 @@
-import { emptyInput } from '../input/types';
+import { emptyInput, type PlayerInput } from '../input/types';
 import { SIM_DT, SIM_HZ } from '../sim/constants';
 import { createPlayer, stepPlayer, type PlayerState } from '../sim/player';
 import { strokeFor } from '../sim/shots';
 import { stepSwing } from '../sim/swing';
-import { v3 } from '../sim/vec3';
+import { v3, type Vec3 } from '../sim/vec3';
 import { AthletePose, type Pose } from '../render/athletePose';
 
 export const FRAME_RATE = 60;
 const ticksPerFrame = SIM_HZ / FRAME_RATE;
 export const CLIPS = {
-  idle: 104, ready: 104, run: 102, lunge: 60, 'forward-lunge': 60, 'side-lunge': 60,
-  smash: 66, 'jump-smash': 78, backhand: 66, serve: 66,
+  idle: 104, ready: 104, 'split-step': 110, run: 102, footwork: 150,
+  lunge: 60, 'forward-lunge': 60, 'side-lunge': 60,
+  clear: 66, smash: 66, 'jump-smash': 78, backhand: 66, serve: 66, 'net-shot': 72,
 };
 export type Animation = keyof typeof CLIPS;
 
@@ -20,40 +21,83 @@ export interface ClipFrame {
 }
 
 const strokes = {
+  clear: { family: 'high', shot: 'clear', x: 0.42, z: 2.46 },
   smash: { family: 'power', shot: 'smash', x: 0.47, z: 2.42 },
   'jump-smash': { family: 'power', shot: 'smash-jump', x: 0.47, z: 2.8 },
   backhand: { family: 'high', shot: 'clear', x: -0.78, z: 2.16 },
   serve: { family: 'soft', shot: 'serve-short', x: 0.24, z: 0.97 },
+  'net-shot': { family: 'soft', shot: 'net-shot', x: 0.3, z: 1.0 },
 } as const;
 
 const lungeDirections = {
   lunge: { x: 0.8, y: -0.6 },
   'forward-lunge': { x: 0, y: -1 },
   'side-lunge': { x: 1, y: 0 },
+  'net-shot': { x: 0, y: -1 },
 };
+
+const start: Partial<Record<Animation, number>> = {
+  backhand: 5.2, clear: 5.0, run: 4.7, 'net-shot': 2.75,
+};
+const releaseTick = 42;
+const impactTick = releaseTick + 6;
+
+/** Scripted stick input for the movement clips, in sim ticks (120 Hz). */
+function steer(animation: Animation, tick: number, input: PlayerInput) {
+  input.splitPressed = false;
+  input.move = { x: 0, y: 0 };
+  if (animation === 'run' && tick < 127) input.move = { x: 0.25, y: -0.96 };
+  if (animation === 'split-step') {
+    // Split as the opponent strikes, a loaded first push to the right, then recovery to base.
+    input.splitPressed = tick === 24;
+    if (tick >= 52 && tick < 104) input.move = { x: 1, y: 0 };
+  }
+  if (animation === 'footwork') {
+    // Chassé to the right, plant and change direction, cover the left side, then recover.
+    if (tick >= 10 && tick < 82) input.move = { x: 1, y: 0 };
+    else if (tick >= 82 && tick < 196) input.move = { x: -1, y: 0 };
+  }
+  const lunge = animation in lungeDirections ? lungeDirections[animation as keyof typeof lungeDirections] : null;
+  if (lunge && tick === 15) input.move = lunge;
+  input.lungePressed = lunge !== null && tick === 15;
+  input.explosivePressed = animation === 'jump-smash' && tick === 16;
+}
+
+const autoReturn = (animation: Animation, tick: number) =>
+  (animation === 'split-step' && tick >= 112) || (animation === 'footwork' && tick >= 200);
+
+function freshPlayer(animation: Animation) {
+  const player = createPlayer(1);
+  player.pos.y = start[animation] ?? player.pos.y;
+  player.prevPos = { ...player.pos };
+  return player;
+}
+
+/** Where the player stands at the impact tick, so moving strokes meet the shuttle in reach. */
+function impactBase(animation: Animation): Vec3 {
+  const player = freshPlayer(animation);
+  const input = emptyInput();
+  for (let tick = 1; tick <= impactTick; tick++) {
+    steer(animation, tick, input);
+    stepPlayer(player, input, { autoReturn: false });
+  }
+  return v3(player.pos.x, player.pos.y, player.z);
+}
 
 export function buildClip(animation: Animation): ClipFrame[] {
   const rig = new AthletePose();
-  const player = createPlayer(1);
+  const player = freshPlayer(animation);
   const input = emptyInput();
   const stroke = animation in strokes ? strokes[animation as keyof typeof strokes] : null;
-  const lunge = animation in lungeDirections ? lungeDirections[animation as keyof typeof lungeDirections] : null;
-  if (animation === 'backhand') player.pos.y = 5.2;
-  if (animation === 'run') player.pos.y = 4.7;
-  player.prevPos = { ...player.pos };
-
-  const releaseTick = 42;
-  const impactTick = releaseTick + 6;
-  const impact = stroke ? v3(stroke.x, player.pos.y - 0.55, stroke.z) : null;
+  const moving = animation === 'net-shot';
+  const at = moving ? impactBase(animation) : v3(player.pos.x, player.pos.y);
+  const impact = stroke ? v3(at.x + stroke.x, at.y - (moving ? 0.72 : 0.55), stroke.z) : null;
   const frames: ClipFrame[] = [];
 
   for (let tick = 0; tick < CLIPS[animation] * ticksPerFrame; tick++) {
     if (tick > 0) {
-      input.move = animation === 'run' && tick < 127 ? { x: 0.25, y: -0.96 }
-        : lunge && tick === 15 ? lunge : { x: 0, y: 0 };
-      input.lungePressed = lunge !== null && tick === 15;
-      input.explosivePressed = animation === 'jump-smash' && tick === 16;
-      stepPlayer(player, input, { autoReturn: false });
+      steer(animation, tick, input);
+      stepPlayer(player, input, { autoReturn: autoReturn(animation, tick) });
     }
     if (stroke && impact) {
       const startsAt = animation === 'serve' ? 1 : 8;
@@ -72,9 +116,10 @@ export function buildClip(animation: Animation): ClipFrame[] {
       ? { point: impact, shot: stroke.shot, age, forehand: animation !== 'backhand' }
       : null;
     const serving = animation === 'serve' && tick < impactTick;
-    // Feed the rig an incoming target so it recognizes the rear-court backhand.
+    // Rear-court strokes see an incoming shuttle, so the rig takes its side-on preparation.
+    const incoming = animation === 'backhand' || animation === 'clear';
     const shuttle = impact && tick < impactTick
-      ? animation === 'backhand' ? { ...impact, y: impact.y + age * 3 } : impact
+      ? incoming ? { ...impact, y: impact.y + age * 3 } : impact
       : null;
     const pose = rig.sample(player, 1, shuttle, serving, hit, null, null, animation === 'ready');
     if (tick % ticksPerFrame === 0) {

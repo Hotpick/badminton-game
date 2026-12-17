@@ -10,7 +10,10 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "capture:poses": "node scripts/capture-character-poses.mjs",
-    "compare:poses": "node scripts/compare-character-poses.mjs"
+    "compare:poses": "node scripts/compare-character-poses.mjs",
+    "record:motion": "node scripts/record-character-motion.mjs",
+    "record:court": "node scripts/record-court-motion.mjs",
+    "compare:motion": "node scripts/compare-character-motion.mjs"
   },
   "dependencies": {
     "pixi.js": "^8.23.0"
