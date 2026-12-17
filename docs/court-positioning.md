@@ -1,0 +1,185 @@
+# Court positioning — design and plan
+
+How position, timing and court zones are meant to matter, the numbers we start from, and the staged
+plan to get there. `DESIGN.md` holds the overall intent and `mechanics.md` the current behaviour;
+this file is the working spec for the **positional layer** and the **zone mini-games** built on it.
+When a stage lands, move its numbers into `mechanics.md` and mark it done in §6.
+
+Coordinates as everywhere in the sim: `y` along the court, 0 is the net, `+y` is P1's half.
+Distances from the net are `|y|`.
+
+---
+
+## 1. The problem (measured 2026-12-17)
+
+Movement barely affects the outcome. A player standing at the net who gets lifted or cleared over
+still reaches the rear court in time, stands under the shuttle and hits overhead at near-full
+quality. Only flat high shots (attacking clear and attacking lift) punish a player who is out of
+position, and a human cannot play an attacking lift from the net: in the front zone, Flat from below
+is always a push.
+
+Root causes:
+1. **No price for arriving late.** Contact quality reads only where the body is at contact
+   (`positionError`), not how long it has been there. A player who arrives 0.05 s before contact
+   can smash as well as one who waited a second.
+2. **The human has no fast lift from the net** (see above).
+3. **The AI does not exploit position.** Against an opponent at the net it prefers the high clear.
+4. **Returning to base earns nothing.** The `autoReturn` assist goes to a fixed centre (3.6 m from the
+   net) and nothing rewards being there.
+
+## 2. Baseline numbers
+
+Reproduce with the audit (it prints, never asserts, and is skipped in `npm test`):
+
+```bash
+POSITIONING_AUDIT=1 npx vitest run src/sim/positioning.audit.test.ts --silent=false
+```
+
+**Rear-court reach.** P1 reacts after 0.2 s and runs to the rear corner (2.2, 6.2). The table gives
+the window in which the shuttle is reachable overhead (≥ 2.0 m above the feet):
+
+| Opponent's shot | Flight | From the net (y = 1.0) | From the base (y = 3.6) |
+|---|---|---|---|
+| Lift from the net, apex 6.0 | 2.18 s | 1.77–1.85 s | 1.73–1.85 s |
+| Clear from the rear, apex 7.8 | 2.39 s | 1.97–2.07 s | 1.97–2.07 s |
+| Attacking lift, apex 3.7 | 1.78 s | **misses** | 1.28–1.42 s |
+| Attacking clear from mid, apex 4.5 | 1.68 s | **misses** | 1.20–1.32 s |
+
+Lowering the backwards speed from 3.6 to 2.9 m/s barely changed the AI rallies: the waiting time
+stayed about the same, and only position error rose. Slower legs are not the lever.
+
+**AI vs AI rallies** (80 rallies per pairing, working tree of 2026-12-17). *wait* is the median time
+the hitter had already been standing within 0.4 m of the contact spot:
+
+| Incoming shot | Pairing | wait | Overhead contacts | Quality |
+|---|---|---|---|---|
+| All contacts | Medium | 0.49 s | 26% | 0.75 |
+| All contacts | Hard | 0.28 s | 26% | 0.77 |
+| Clear | Medium / Hard | 0.92 / 1.03 s | 76 / 90% | 0.88 / 0.96 |
+| Lift, receiver was in front (< 2.3 m) | Medium / Hard | 0.56 / 0.56 s | 55 / 81% | 0.73 / 0.86 |
+| Net shot | Medium / Hard | 0.10 / 0.09 s | 0% | 0.61 / 0.64 (98% lunges) |
+
+So the rear court is where time is wasted, and the net is where it is already tight.
+
+## 3. Agreed design
+
+Agreed with the user on 2026-12-17. The numbers are starting values, to be tuned against the metrics in §5.
+
+### 3.1 Principles
+- **Positional layer first, zone mini-games second.** Without a price for position, a zone
+  mini-game has no stakes.
+- **Lateness is a gradient, not a miss.** Being late takes away options and initiative, not the point.
+  A miss stays reserved for a shuttle that is truly out of reach.
+- **Movement stays light.** Difficulty comes from decisions (where to stand, when to go), not from
+  sluggish controls.
+- **Same rules for human and AI.**
+
+### 3.2 Readiness (stage E1)
+- `readiness` goes from 0 to 1 over **0.25 s**, counted from the moment the player's speed falls
+  below **1 m/s**. A lunge counts as ready the moment the front foot plants: that is correct net technique.
+- Overhead strokes:
+
+  | Readiness | Effect |
+  |---|---|
+  | ≥ 0.8 | everything available, jump smash included |
+  | 0.4–0.8 | Power gives a half smash at most; quality −15% |
+  | < 0.4 | Power becomes a flat clear; clears come out shorter and lower; quality −30% |
+
+- Side and under strokes lose quality only (−15% / −30%), and no shot is substituted. *(Assumption,
+  not yet confirmed.)*
+- Feedback: the shot pop-up shows the downgrade, e.g. "Smash → Half smash · late". A stretched
+  pose can come later.
+
+### 3.3 Recovery after your own shot (stage E1)
+Reduced acceleration after contact:
+
+| Shot | Recovery |
+|---|---|
+| Overhead with a landing | ~0.25 s |
+| Jump smash | ~0.4 s |
+| Side or under, no lunge | ~0.1 s |
+| Lunge | 0.4 s, as now |
+
+This makes a jump smash a commitment and a high clear a way to buy time.
+
+### 3.4 Dynamic base (stage E2)
+- The base depends on your own last shot, as coaches teach and as the AI already does
+  (`AiPlayer.base`):
+
+  | Your last shot | Base |
+  |---|---|
+  | Clear or lift | ~3.8 m from the net, centre |
+  | Drop or net shot | ~2.2 m |
+  | Smash | ~3.0 m |
+
+  It also shifts sideways towards where the shuttle went.
+- A faint **base marker** on the court. `autoReturn` steers to this base, not to the fixed centre.
+- **No explicit bonus.** The reward is that readiness comes easily from the base. On touch devices
+  `autoReturn` is on by default *(assumption, not yet confirmed)*; on desktop it stays off.
+
+### 3.5 Shots and AI (stage E3)
+- **Attacking lift from the net.** In the front zone, Flat with contact below **~1.2 m** (about 0.3 m
+  under the tape) gives an attacking lift (apex 3.7). Between 1.2 m and the tape it stays a push.
+  The lift gets extra scatter when readiness is low. Its natural risk is interception by an opponent
+  who is centred.
+- **The AI punishes position.** It plays the attacking clear or lift when the opponent is well in
+  front of their base: rarely on Easy, often on Medium. Hard also plays **against the run**, to the
+  corner opposite the opponent's movement.
+- **AI return discipline by level.** Easy returns late and imprecisely; Hard always returns.
+  This gives a human a visible lesson: pull Easy to the net, then go deep.
+
+### 3.6 Zone roles
+
+| Zone (from the net) | Core decision now | Planned |
+|---|---|---|
+| Front, < 2.3 m (`zoneOf`) | auto-lunge; the button picks the shot | E4: a height ladder by contact height relative to the tape. Above the tape: kill or brush. Just below: net shot. Well below: lift only. Take it early and high. Research in `.claude/skills/sports-biomechanics/references/front-court.md` |
+| Mid, 2.3–4.6 m | drive, push, smash defence (pressure model) | Not planned yet, after E4 |
+| Rear, > 4.6 m | overhead choice | E1: readiness decides which overhead shots are on |
+
+## 4. Interactions to watch
+- Readiness and auto-lunge: a lunge must not count as "late", or net play breaks.
+- Readiness and timing assist: the assist fixes the release time, not the footwork. Readiness still applies.
+- Recovery after a shot and the base marker: together they create the "I played at the net, now I am
+  stuck there" moment. Tune them together.
+- The gap between AI levels (`mechanics.md` §11) must survive each stage. Re-measure it.
+
+## 5. Metrics and targets
+Measure after **every** stage with the audit (§2), plus the level matchups from `mechanics.md` §11.
+
+| Metric | Now | Target |
+|---|---|---|
+| Overhead contacts after a lift on a receiver who was in front | 55–81% | ≤ 50% |
+| Median wait under a rear-court shot (clear) | ~1.0 s | ~0.3–0.5 s |
+| Winners by zone (from where, to where) | not measured | each zone produces winners |
+| Gap between AI levels | Medium beats Easy 98/120 | keep the order and a clear gap |
+
+The final judge is the user's own match against Medium.
+
+## 6. Stages
+
+```mermaid
+graph LR
+  E1["E1: readiness + recovery + 'late' tag"] --> E2["E2: dynamic base + marker + autoReturn"]
+  E2 --> E3["E3: attacking lift + AI punishes position + AI discipline"]
+  E3 --> E4["E4: net height ladder"]
+```
+
+Each stage ends with metrics, a demo, a commit of only its own files, and a question before the next.
+
+| Stage | Status |
+|---|---|
+| E1 | planned |
+| E2 | planned |
+| E3 | planned |
+| E4 | planned |
+| Mid-court mini-game | not planned |
+
+## 7. Code map
+
+| Piece | Where |
+|---|---|
+| Movement, recovery modes, reach | `src/sim/player.ts` (`PLAYER`, `stepPlayer`, `inReach`) |
+| Contact quality, zones, shot choice | `src/sim/shots.ts` (`positionError`, `contactQuality`, `zoneOf`, `resolveShot`) |
+| Contact, auto-lunge, ideal timing | `src/sim/world.ts` (`tryContact`, `autoLunge`, `idealSwingTime`) |
+| AI base, shot weights, reaction | `src/ai/aiPlayer.ts` (`base`, `chooseShot`, `AI_LEVELS`) |
+| Audit | `src/sim/positioning.audit.test.ts` |
