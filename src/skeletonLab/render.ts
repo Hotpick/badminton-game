@@ -1,4 +1,5 @@
 import { racketHeadDistance, standingSkeleton, type Point3 } from './model';
+import { shortsFaces, waistbandHeight } from './shorts';
 import type { ShuttlePose } from './shuttle';
 
 export type Camera = { yaw: number; pitch: number };
@@ -51,6 +52,30 @@ export function drawSkeleton(
   }
 
   const elements: { depth: number; draw: () => void }[] = [];
+
+  for (const { points, color } of shortsFaces()) {
+    const face = points.map(project);
+    const area = face.reduce((sum, point, index) => {
+      const next = face[(index + 1) % face.length];
+      return sum + point.x * next.y - point.y * next.x;
+    }, 0);
+    if (area >= 0) continue;
+    elements.push({
+      depth: face.reduce((sum, point) => sum + point.depth, 0) / face.length,
+      draw() {
+        ctx.beginPath();
+        ctx.moveTo(face[0].x, face[0].y);
+        for (const point of face.slice(1)) ctx.lineTo(point.x, point.y);
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.fill();
+        // Cover subpixel cracks along the shared panel edges.
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 0.65;
+        ctx.stroke();
+      },
+    });
+  }
 
   const { grip, axis, across } = standingSkeleton.racket;
   const headCenter = racketHeadDistance;
@@ -160,7 +185,16 @@ export function drawSkeleton(
   }
 
   for (const bone of standingSkeleton.bones) {
-    const from = project(bone.from.position);
+    if (bone.from.id === 'pelvis' && bone.to.id !== 'waist') continue;
+    let start = bone.from.position;
+    if (bone.to.id === 'waist') {
+      // Only the part of the spine above the waistband is exposed.
+      const [x, y, z] = start;
+      const [wx, wy, wz] = bone.to.position;
+      const t = waistbandHeight / (wy - y);
+      start = [x + (wx - x) * t, y + waistbandHeight, z + (wz - z) * t];
+    }
+    const from = project(start);
     const to = project(bone.to.position);
     const thickness = bone.fine ? Math.max(0.7, scale * 0.0055) : Math.max(2.5, scale * 0.021);
     elements.push({
@@ -206,7 +240,7 @@ export function drawSkeleton(
   }
 
   for (const joint of standingSkeleton.joints) {
-    if (joint.detail === 'tip') continue;
+    if (joint.detail === 'tip' || joint.id === 'pelvis' || joint.id === 'leftHip' || joint.id === 'rightHip') continue;
     const point = project(joint.position);
     const { radii } = joint;
     const fine = joint.detail === 'joint';

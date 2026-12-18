@@ -28,7 +28,9 @@ export type DrivePose = {
 };
 
 export type JumpFoot = { back: number; lift: number; pitch: number };
-export type JumpPose = { height: number; hipTurn: number; guide: number; leftFoot: JumpFoot; rightFoot: JumpFoot };
+export type JumpPose = {
+  height: number; hipTurn: number; guide: number; leftFoot: JumpFoot; rightFoot: JumpFoot; pelvisShift?: Point3;
+};
 const restingFoot: JumpFoot = { back: 0, lift: 0, pitch: 0 };
 export const restingJump: JumpPose = { height: 0, hipTurn: 0, guide: 0, leftFoot: restingFoot, rightFoot: restingFoot };
 
@@ -154,7 +156,7 @@ function poseLegs(atRest: boolean, footOffset: Point3, ready: boolean, stepSide:
 export function poseStandingSkeleton({
   closure = 0, elbowAngle = 0, shoulderAngle = 0, squat = 0,
   step: { forward = 0, lift = 0, support = 0 } = {},
-  stepSide = 1, ready = false, drive = ready ? readyRacketArm : restingDrive, jump = restingJump,
+  stepSide = 1, ready = false, drive = ready ? readyRacketArm : restingDrive, jump = restingJump, guideTarget,
 }: {
   closure?: number;
   elbowAngle?: number;
@@ -165,10 +167,11 @@ export function poseStandingSkeleton({
   drive?: DrivePose;
   ready?: boolean;
   jump?: JumpPose;
+  guideTarget?: Point3;
 }): void {
-  const leftElbowAngle = elbowAngle + (ready ? (47 - 32 * jump.guide) * radians : 0) + (drive.freeArm?.bend ?? 0);
-  const leftShoulderAngle = shoulderAngle + (ready ? (12 + 120 * jump.guide) * radians : 0) + (drive.freeArm?.lift ?? 0);
-  const freeArmSweep = 25 * radians * jump.guide + (drive.freeArm?.sweep ?? 0);
+  const leftElbowAngle = elbowAngle + (ready ? 47 * radians : 0) + (drive.freeArm?.bend ?? 0);
+  const leftShoulderAngle = shoulderAngle + (ready ? 12 * radians : 0) + (drive.freeArm?.lift ?? 0);
+  const freeArmSweep = drive.freeArm?.sweep ?? 0;
   const guideCos = Math.cos(freeArmSweep);
   const guideSin = Math.sin(freeArmSweep);
   const elbowCos = Math.cos(leftElbowAngle);
@@ -193,22 +196,14 @@ export function poseStandingSkeleton({
   const lean = 0.20 * readyDepth + squat * 0.19 + forward * 0.075 + drive.load * 0.06;
   const leanCos = Math.cos(lean);
   const leanSin = Math.sin(lean);
+  const [shiftX, shiftY, shiftZ] = jump.pelvisShift ?? [0, 0, 0];
   pelvis.position = translate(restingPelvis, [
-    stepSide * (-0.058 * support + 0.062 * drive.load),
-    jump.height - 0.092 * readyDepth - 0.085 * squat - 0.047 * forward - 0.013 * support - 0.012 * drive.load,
-    -0.04 * readyDepth - 0.075 * squat + 0.105 * forward + 0.038 * drive.load,
+    shiftX + stepSide * (-0.058 * support + 0.062 * drive.load),
+    shiftY + jump.height - 0.092 * readyDepth - 0.085 * squat - 0.047 * forward - 0.013 * support - 0.012 * drive.load,
+    shiftZ - 0.04 * readyDepth - 0.075 * squat + 0.105 * forward + 0.038 * drive.load,
   ]);
   poseLegs(!ready && !squat && !forward && !lift && !support && !drive.load,
     [0, 0.077 * lift, 0.30 * forward], ready, stepSide, jump);
-
-  function rotateAround([x, y, z]: Point3, [ax, ay, az]: Point3, cos: number, sin: number): Point3 {
-    const along = (ax * x + ay * y + az * z) * (1 - cos);
-    return [
-      x * cos + (ay * z - az * y) * sin + ax * along,
-      y * cos + (az * x - ax * z) * sin + ay * along,
-      z * cos + (ax * y - ay * x) * sin + az * along,
-    ];
-  }
 
   function rotateOffset(offset: Point3, armSide: Joint['armSide'], followsForearm: boolean, beyondWrist = true): Point3 {
     const right = armSide === 1;
@@ -248,6 +243,11 @@ export function poseStandingSkeleton({
       ? node.offset(squeeze, node.armSide === 1 ? drive.thumbGrip : 0)
       : node.offset;
     node.position = translate(node.parent.position, rotateOffset(offset, node.armSide, node.followsForearm, node !== rightWrist));
+  }
+  if (guideTarget && jump.guide > 0) {
+    const palm = rotateOffset([1, 0, 0], -1, true);
+    const fingers = rotateOffset([0, -1, 0], -1, true);
+    guideLeftHand(guideTarget, jump.guide, palm, fingers, closure);
   }
   racket.grip = translate(rightHand.position, rotateOffset(racketGripOffset, 1, true));
   racket.axis = rotateOffset(racketAxis, 1, true);
@@ -379,6 +379,81 @@ function unit([x, y, z]: Point3): Point3 {
   return [x / length, y / length, z / length];
 }
 
+function difference([x, y, z]: Point3, [a, b, c]: Point3): Point3 {
+  return [x - a, y - b, z - c];
+}
+
+function scaled([x, y, z]: Point3, scale: number): Point3 {
+  return [x * scale, y * scale, z * scale];
+}
+
+function dot([x, y, z]: Point3, [a, b, c]: Point3): number {
+  return x * a + y * b + z * c;
+}
+
+function cross([x, y, z]: Point3, [a, b, c]: Point3): Point3 {
+  return [y * c - z * b, z * a - x * c, x * b - y * a];
+}
+
+function rotateAround([x, y, z]: Point3, [ax, ay, az]: Point3, cos: number, sin: number): Point3 {
+  const along = (ax * x + ay * y + az * z) * (1 - cos);
+  return [
+    x * cos + (ay * z - az * y) * sin + ax * along,
+    y * cos + (az * x - ax * z) * sin + ay * along,
+    z * cos + (ax * y - ay * x) * sin + az * along,
+  ];
+}
+
+function perpendicular(vector: Point3, axis: Point3): Point3 {
+  return unit(difference(vector, scaled(axis, dot(vector, axis))));
+}
+
+function guideLeftHand(target: Point3, weight: number, palm: Point3, fingers: Point3, closure: number): void {
+  const shoulder = leftShoulder.position;
+  const upper = difference(leftElbow.position, shoulder);
+  const forearm = difference(leftWrist.position, leftElbow.position);
+  const toward = unit(difference(target, shoulder));
+  const outward = perpendicular([-1, 0, 0], toward);
+
+  function blend(from: Point3, to: Point3): Point3 {
+    const axis = cross(from, to);
+    const sine = Math.hypot(...axis);
+    const angle = weight * Math.atan2(sine, dot(from, to));
+    const rotationAxis = sine > 1e-9 ? unit(axis) : outward;
+    return rotateAround(from, rotationAxis, Math.cos(angle), Math.sin(angle));
+  }
+
+  const upperAim = unit(translate(toward, scaled(outward, 0.10)));
+  const forearmAim = unit(translate(toward, scaled(outward, 0.55)));
+  leftElbow.position = translate(shoulder, scaled(blend(unit(upper), upperAim), Math.hypot(...upper)));
+  leftWrist.position = translate(leftElbow.position, scaled(blend(unit(forearm), forearmAim), Math.hypot(...forearm)));
+
+  // Keep the fingers angled away from the flight line so the palm can face the shuttle.
+  const wristAim = unit(difference(target, leftWrist.position));
+  const wristOut = perpendicular(outward, wristAim);
+  const palmAim = translate(scaled(wristAim, Math.cos(24 * radians)), scaled(wristOut, -Math.sin(24 * radians)));
+  const fingerAim = translate(scaled(wristAim, Math.sin(24 * radians)), scaled(wristOut, Math.cos(24 * radians)));
+  // Align the palm normal, then rotate the fingers in the palm plane. This keeps the hand rigid.
+  const swing = cross(palm, palmAim);
+  const swingLength = Math.hypot(...swing);
+  const swingAxis = swingLength > 1e-9 ? unit(swing) : fingers;
+  const swingAngle = Math.atan2(swingLength, dot(palm, palmAim));
+  const align = swingAngle * weight;
+  const x = rotateAround(palm, swingAxis, Math.cos(align), Math.sin(align));
+  const from = rotateAround(fingers, swingAxis, Math.cos(align), Math.sin(align));
+  const remaining = align - swingAngle;
+  const to = rotateAround(fingerAim, swingAxis, Math.cos(remaining), Math.sin(remaining));
+  const twist = weight * Math.atan2(dot(x, cross(from, to)), dot(from, to));
+  const down = rotateAround(from, x, Math.cos(twist), Math.sin(twist));
+  const z = cross(down, x);
+  for (const node of joints) {
+    if (node.armSide !== -1 || !node.followsForearm || node === leftWrist) continue;
+    const [dx, dy, dz] = typeof node.offset === 'function' ? node.offset(closure) : node.offset;
+    node.position = translate(node.parent!.position,
+      translate(scaled(x, dx), translate(scaled(down, -dy), scaled(z, dz))));
+  }
+}
+
 const rightUpperArmAxis = unit(rightUpperArm);
 const rightForearmAxis = unit(rightForearm);
 
@@ -415,6 +490,9 @@ for (const [side, sign] of [['left', -1], ['right', 1]] as const) {
 }
 
 const rightHand = joints.find(({ id }) => id === 'rightHand')!;
+const leftShoulder = joints.find(({ id }) => id === 'leftShoulder')!;
+const leftElbow = joints.find(({ id }) => id === 'leftElbow')!;
+const leftWrist = joints.find(({ id }) => id === 'leftWrist')!;
 const rightWrist = rightHand.parent!;
 const racketGripOffset: Point3 = [-0.026, -0.039, 0.004];
 const racketYaw = 0.33;
@@ -437,6 +515,8 @@ poseStandingSkeleton({});
 export const standingSkeleton = {
   joints,
   racket,
+  pelvis,
+  thighs: legs.map(({ side, hip, knee }) => ({ side, hip, knee })),
   bones: [
     ...joints.flatMap((node) => node.parent
       ? [{ from: node.parent, to: node, fine: Boolean(node.detail) }]
