@@ -1,7 +1,8 @@
 import './style.css';
-import { poseStandingSkeleton, racketHeadCenter, readyRacketArm, restingDrive, standingSkeleton, type DrivePose } from './model';
+import { poseStandingSkeleton, racketHeadCenter, readyRacketArm, restingDrive, restingJump, standingSkeleton, type DrivePose } from './model';
 import { drawSkeleton, type Camera } from './render';
 import { sampleShuttle, type ShuttlePose } from './shuttle';
+import { sampleJumpSmash, smashContactTime, smashDownAngle, smashDuration } from './jumpSmash';
 
 const views = {
   orbit: { yaw: Math.PI / 5, pitch: Math.PI / 12 },
@@ -37,6 +38,7 @@ document.querySelector('#app')!.innerHTML = `
             <option value="forehand">Форхенд</option>
             <option value="backhand">Бекхенд</option>
             <option value="alternating">Форхенд ↔ бекхенд</option>
+            <option value="smash">Смеш у стрибку</option>
             <option value="ready">Стійка готовності</option>
           </select>
           <button type="button" id="skeleton-playback"></button>
@@ -57,7 +59,7 @@ const stanceLabel = document.querySelector<HTMLElement>('#skeleton-stance')!;
 
 type View = keyof typeof views;
 type Drive = 'forehand' | 'backhand';
-type SoloMotion = 'shoulders' | 'elbows' | 'hands' | 'squat' | 'step' | Drive;
+type SoloMotion = 'shoulders' | 'elbows' | 'hands' | 'squat' | 'step' | 'smash' | Drive;
 type Motion = SoloMotion | 'combined' | 'squat-with-arms' | 'ready' | 'alternating';
 const maxShoulderAngle = 86 * Math.PI / 180;
 const maxElbowAngle = 80 * Math.PI / 180;
@@ -75,7 +77,7 @@ let motion = motionSelect.value as Motion;
 let playing = false;
 let elapsed = 0;
 let pose = { shoulderAngle: 0, elbowAngle: 0, closure: 0, squat: 0, step: restingStep, drive: restingDrive,
-  ready: false, stepSide: 1 as -1 | 1 };
+  ready: false, stepSide: 1 as -1 | 1, jump: restingJump };
 let frame = 0;
 let lastFrame = 0;
 let manualClock = false;
@@ -90,7 +92,7 @@ function render(): void {
   if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
   if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
   ctx.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
-  drawSkeleton(ctx, width, height, camera, shuttle);
+  drawSkeleton(ctx, width, height, camera, shuttle, motion === 'smash');
 }
 
 function easeMotion(start: number, peak: number, release: number, rest: number, time = elapsed): number {
@@ -163,6 +165,9 @@ function sampleDrive(motion: Drive, time: number): DrivePose {
   const hit = easeIn(1000, driveContactTime, time);
   const finish = easeIn(driveContactTime, 1365, time);
   const recover = easeIn(1370, 1940, time);
+  const balanceBack = back * (1 - hit);
+  const balanceForward = hit * (1 - recover);
+  const radians = Math.PI / 180;
   function angle(channel: keyof typeof driveContact): number {
     const from = readyRacketArm[channel] * 180 / Math.PI;
     return (from +
@@ -185,6 +190,11 @@ function sampleDrive(motion: Drive, time: number): DrivePose {
     squeeze: easeMotion(1100, 1180, 1205, 1305, time),
     load: easeMotion(1100, 1260, 1455, 1660, time),
     rise: 0.90 * easeMotion(690, 1160, 1350, 1960, time),
+    freeArm: {
+      lift: ((backhand ? 16 : 12) * balanceBack + (backhand ? 28 : 21) * balanceForward) * radians,
+      sweep: ((backhand ? -9 : 17) * balanceBack - (backhand ? 19 : 14) * balanceForward) * radians,
+      bend: ((backhand ? -10 : 6) * balanceBack - (backhand ? 27 : 21) * balanceForward) * radians,
+    },
   };
 }
 
@@ -195,10 +205,13 @@ function contactPoint(motion: Drive) {
   return racketHeadCenter(standingSkeleton.racket);
 }
 const contactPoints = { forehand: contactPoint('forehand'), backhand: contactPoint('backhand') };
+poseStandingSkeleton({ ready: true, ...sampleJumpSmash(smashContactTime) });
+const smashContactPoint = racketHeadCenter(standingSkeleton.racket);
 poseStandingSkeleton(pose);
 
 function updatePose(): void {
   const drive = currentDrive();
+  const smash = motion === 'smash' ? sampleJumpSmash(elapsed) : null;
   const driveTime = elapsed % driveDuration;
   const stepSide: -1 | 1 = drive === 'backhand' ? -1 : 1;
   const armSequence = usesArmSequence();
@@ -213,21 +226,25 @@ function updatePose(): void {
     drive: restingDrive,
     ready: false,
     stepSide,
+    jump: restingJump,
   } : {
     shoulderAngle: motion === 'shoulders' ? maxShoulderAngle * solo : 0,
     elbowAngle: motion === 'elbows' ? maxElbowAngle * solo : 0,
     closure: motion === 'hands' ? solo : 0,
-    squat: motion === 'squat' ? solo : 0,
+    squat: smash ? smash.squat : motion === 'squat' ? solo : 0,
     step: motion === 'step' ? sampleStep() : drive ? sampleDriveStep(driveTime) : restingStep,
-    drive: drive ? sampleDrive(drive, driveTime) : motion === 'ready' ? readyRacketArm : restingDrive,
-    ready: motion === 'ready' || drive !== null,
+    drive: smash ? smash.drive : drive ? sampleDrive(drive, driveTime) : motion === 'ready' ? readyRacketArm : restingDrive,
+    ready: motion === 'ready' || drive !== null || smash !== null,
     stepSide,
+    jump: smash ? smash.jump : restingJump,
   };
-  const nextShuttle = drive ? sampleShuttle(driveTime - driveContactTime, contactPoints[drive]) : null;
+  const nextShuttle = smash ? sampleShuttle(elapsed - smashContactTime, smashContactPoint, smashDownAngle)
+    : drive ? sampleShuttle(driveTime - driveContactTime, contactPoints[drive]) : null;
   if (next.shoulderAngle === pose.shoulderAngle && next.elbowAngle === pose.elbowAngle &&
     next.closure === pose.closure && next.squat === pose.squat && next.step.forward === pose.step.forward &&
     next.step.lift === pose.step.lift && next.step.support === pose.step.support &&
-    next.drive === pose.drive && next.ready === pose.ready && next.stepSide === pose.stepSide && nextShuttle === shuttle) return;
+    next.drive === pose.drive && next.ready === pose.ready && next.stepSide === pose.stepSide &&
+    next.jump === pose.jump && nextShuttle === shuttle) return;
   shuttle = nextShuttle;
   pose = next;
   poseStandingSkeleton(pose);
@@ -236,7 +253,7 @@ function updatePose(): void {
 
 function advance(ms: number): void {
   if (!playing || motion === 'ready') return;
-  const duration = motion === 'alternating' ? 2 * driveDuration
+  const duration = motion === 'smash' ? smashDuration : motion === 'alternating' ? 2 * driveDuration
     : isDrive(motion) ? driveDuration : motion === 'step' ? stepDuration
     : usesArmSequence() ? combinedDuration : soloDuration;
   elapsed = (elapsed + ms) % duration;
@@ -265,12 +282,14 @@ function selectMotion(): void {
   elapsed = 0;
   const ready = motion === 'ready';
   playback.hidden = ready;
-  stanceLabel.textContent = ready || currentDrive() ? 'Стійка готовності' : 'Нейтральна стійка';
+  stanceLabel.textContent = ready || motion === 'smash' || currentDrive() ? 'Стійка готовності' : 'Нейтральна стійка';
   canvas.setAttribute('aria-label', motion === 'forehand' ? 'Форхенд зі стійки готовності'
     : motion === 'backhand' ? 'Бекхенд зі стійки готовності'
     : motion === 'alternating' ? 'Форхенд і бекхенд по черзі зі стійки готовності'
+    : motion === 'smash' ? 'Бадмінтонний смеш у стрибку'
     : ready ? '3D-скелет у стійці готовності' : '3D-скелет у нейтральній стійці');
   updatePose();
+  render();
   setPlaying(playing);
 }
 
@@ -354,8 +373,10 @@ Object.assign(window, {
     handAnimation: { ...animationState('hands'), closure: pose.closure },
     squatAnimation: { ...animationState('squat'), depth: pose.squat },
     stepAnimation: { ...animationState('step'), ...pose.step },
-    forehandAnimation: { ...animationState('forehand'), ...(currentDrive() === 'backhand' ? restingDrive : pose.drive) },
+    forehandAnimation: { ...animationState('forehand'), ...(motion === 'smash' || currentDrive() === 'backhand' ? restingDrive : pose.drive) },
     backhandAnimation: { ...animationState('backhand'), ...(currentDrive() === 'backhand' ? pose.drive : restingDrive) },
+    smashAnimation: { ...animationState('smash'), ...(motion === 'smash' ? pose.drive : restingDrive),
+      ...pose.jump, crouch: motion === 'smash' ? pose.squat : 0 },
     racket: standingSkeleton.racket,
     shuttle,
     joints: Object.fromEntries(standingSkeleton.joints.map(({ id, position }) => [id, position])),

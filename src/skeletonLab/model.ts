@@ -18,12 +18,19 @@ export type DrivePose = {
   roll: number;
   wrist: number;
   faceForward: number;
+  faceDown?: number;
   thumbGrip: number;
   turn: number;
   squeeze: number;
   load: number;
   rise: number;
+  freeArm?: { lift: number; sweep: number; bend: number };
 };
+
+export type JumpFoot = { back: number; lift: number; pitch: number };
+export type JumpPose = { height: number; hipTurn: number; guide: number; leftFoot: JumpFoot; rightFoot: JumpFoot };
+const restingFoot: JumpFoot = { back: 0, lift: 0, pitch: 0 };
+export const restingJump: JumpPose = { height: 0, hipTurn: 0, guide: 0, leftFoot: restingFoot, rightFoot: restingFoot };
 
 export const restingDrive: DrivePose = {
   lift: 0, sweep: 0, bend: 0, upperRoll: 0, roll: 0, wrist: 0, faceForward: 0, thumbGrip: 0, turn: 0, squeeze: 0, load: 0, rise: 0,
@@ -90,19 +97,31 @@ function joint(
   return node;
 }
 
-function poseLegs(atRest: boolean, footOffset: Point3, ready: boolean, stepSide: -1 | 1): void {
+function poseLegs(atRest: boolean, footOffset: Point3, ready: boolean, stepSide: -1 | 1, jump: JumpPose): void {
+  const hipCos = Math.cos(jump.hipTurn);
+  const hipSin = Math.sin(jump.hipTurn);
   for (const { side, hip, knee, ankle, hipOffset, restingKnee, thighLengthSquared, shinLengthSquared, foot } of legs) {
-    hip.position = translate(pelvis.position, hipOffset);
+    const [x, y, z] = hipOffset;
+    hip.position = translate(pelvis.position, [x * hipCos - z * hipSin, y, z * hipCos + x * hipSin]);
     if (ready) {
       const { rest: [ankleX, ankleY, ankleZ] } = foot[0];
       const base: Point3 = [ankleX + side * 0.104, ankleY, ankleZ + (side === 1 ? 0.055 : -0.038)];
-      const support = side === stepSide ? translate(base, footOffset) : base;
+      const stepBase = side === stepSide ? translate(base, footOffset) : base;
+      const { back, lift, pitch } = side === 1 ? jump.rightFoot : jump.leftFoot;
+      const support = translate(stepBase, [0, jump.height + lift, -back]);
       const cos = Math.cos(0.13);
       const sin = side * Math.sin(0.13);
+      const pitchCos = Math.cos(pitch);
+      const pitchSin = Math.sin(pitch);
+      const [, toeY, toeZ] = foot[2].rest;
+      // Roll around the toe so it stays planted as the heel rises or settles.
       for (const { node, rest: [x, y, z] } of foot) {
         const dx = x - ankleX;
-        const dz = z - ankleZ;
-        node.position = translate(support, [dx * cos + dz * sin, y - ankleY, dz * cos - dx * sin]);
+        const fromToeY = y - toeY;
+        const fromToeZ = z - toeZ;
+        const dz = z - ankleZ + fromToeY * pitchSin + fromToeZ * (pitchCos - 1);
+        const dy = y - ankleY + fromToeY * (pitchCos - 1) - fromToeZ * pitchSin;
+        node.position = translate(support, [dx * cos + dz * sin, dy, dz * cos - dx * sin]);
       }
     } else {
       for (const { node, rest } of foot) node.position = side === stepSide ? translate(rest, footOffset) : rest;
@@ -135,7 +154,7 @@ function poseLegs(atRest: boolean, footOffset: Point3, ready: boolean, stepSide:
 export function poseStandingSkeleton({
   closure = 0, elbowAngle = 0, shoulderAngle = 0, squat = 0,
   step: { forward = 0, lift = 0, support = 0 } = {},
-  stepSide = 1, ready = false, drive = ready ? readyRacketArm : restingDrive,
+  stepSide = 1, ready = false, drive = ready ? readyRacketArm : restingDrive, jump = restingJump,
 }: {
   closure?: number;
   elbowAngle?: number;
@@ -145,9 +164,13 @@ export function poseStandingSkeleton({
   stepSide?: -1 | 1;
   drive?: DrivePose;
   ready?: boolean;
+  jump?: JumpPose;
 }): void {
-  const leftElbowAngle = elbowAngle + (ready ? 47 * radians : 0);
-  const leftShoulderAngle = shoulderAngle + (ready ? 12 * radians : 0);
+  const leftElbowAngle = elbowAngle + (ready ? (47 - 32 * jump.guide) * radians : 0) + (drive.freeArm?.bend ?? 0);
+  const leftShoulderAngle = shoulderAngle + (ready ? (12 + 120 * jump.guide) * radians : 0) + (drive.freeArm?.lift ?? 0);
+  const freeArmSweep = 25 * radians * jump.guide + (drive.freeArm?.sweep ?? 0);
+  const guideCos = Math.cos(freeArmSweep);
+  const guideSin = Math.sin(freeArmSweep);
   const elbowCos = Math.cos(leftElbowAngle);
   const elbowSin = Math.sin(leftElbowAngle);
   const shoulderCos = Math.cos(leftShoulderAngle);
@@ -172,11 +195,11 @@ export function poseStandingSkeleton({
   const leanSin = Math.sin(lean);
   pelvis.position = translate(restingPelvis, [
     stepSide * (-0.058 * support + 0.062 * drive.load),
-    -0.092 * readyDepth - 0.085 * squat - 0.047 * forward - 0.013 * support - 0.012 * drive.load,
+    jump.height - 0.092 * readyDepth - 0.085 * squat - 0.047 * forward - 0.013 * support - 0.012 * drive.load,
     -0.04 * readyDepth - 0.075 * squat + 0.105 * forward + 0.038 * drive.load,
   ]);
   poseLegs(!ready && !squat && !forward && !lift && !support && !drive.load,
-    [0, 0.077 * lift, 0.30 * forward], ready, stepSide);
+    [0, 0.077 * lift, 0.30 * forward], ready, stepSide, jump);
 
   function rotateAround([x, y, z]: Point3, [ax, ay, az]: Point3, cos: number, sin: number): Point3 {
     const along = (ax * x + ay * y + az * z) * (1 - cos);
@@ -205,8 +228,10 @@ export function poseStandingSkeleton({
     const sideCos = right ? rightShoulderCos : armSide === -1 ? shoulderCos : 1;
     const liftedX = armX * sideCos - armY * sideSin;
     const liftedY = armX * sideSin + armY * sideCos;
-    const sweptX = right ? liftedX * sweepCos - armZ * sweepSin : liftedX;
-    const sweptZ = right ? armZ * sweepCos + liftedX * sweepSin : armZ;
+    const sweptX = right ? liftedX * sweepCos - armZ * sweepSin
+      : armSide === -1 ? liftedX * guideCos + armZ * guideSin : liftedX;
+    const sweptZ = right ? armZ * sweepCos + liftedX * sweepSin
+      : armSide === -1 ? armZ * guideCos - liftedX * guideSin : armZ;
     const leanedZ = liftedY * leanSin + sweptZ * leanCos;
     return [
       sweptX * turnCos - leanedZ * turnSin,
@@ -231,16 +256,19 @@ export function poseStandingSkeleton({
   racket.across = rotateOffset(across, 1, true);
 
   if (drive.faceForward > 0) {
-    // Swing the string-bed normal toward +Z with the smallest rotation about the wrist.
+    // Swing the string-bed normal toward the shot with the smallest rotation about the wrist.
     const [ax, ay, az] = racket.axis;
     const [bx, by, bz] = racket.across;
     const face = drive.thumbGrip ? -1 : 1;
     const nx = face * (ay * bz - az * by);
     const ny = face * (az * bx - ax * bz);
     const nz = face * (ax * by - ay * bx);
-    const lateral = Math.hypot(nx, ny);
-    const alignAxis: Point3 = lateral > 1e-9 ? [ny / lateral, -nx / lateral, 0] : [1, 0, 0];
-    const angle = drive.faceForward * Math.atan2(lateral, nz);
+    const targetY = -Math.sin(drive.faceDown ?? 0);
+    const targetZ = Math.cos(drive.faceDown ?? 0);
+    const cross: Point3 = [ny * targetZ - nz * targetY, -nx * targetZ, nx * targetY];
+    const lateral = Math.hypot(...cross);
+    const alignAxis: Point3 = lateral > 1e-9 ? unit(cross) : [1, 0, 0];
+    const angle = drive.faceForward * Math.atan2(lateral, ny * targetY + nz * targetZ);
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
     const wrist = rightWrist.position;

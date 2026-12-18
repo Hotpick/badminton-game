@@ -6,9 +6,10 @@ type Projected = { x: number; y: number; depth: number };
 
 export function drawSkeleton(
   ctx: CanvasRenderingContext2D, width: number, height: number, camera: Camera, shuttle: ShuttlePose | null,
+  overhead: boolean,
 ): void {
-  const scale = Math.min(height / 2.45, width / 2.5);
-  const centerY = standingSkeleton.height / 2;
+  const scale = Math.min(height / (overhead ? 3.86 : 2.45), width / 2.5);
+  const centerY = overhead ? 1.65 : standingSkeleton.height / 2;
   const cosYaw = Math.cos(camera.yaw);
   const sinYaw = Math.sin(camera.yaw);
   const cosPitch = Math.cos(camera.pitch);

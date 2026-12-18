@@ -7,7 +7,7 @@ export type ShuttlePose = {
   phase: 'incoming' | 'contact' | 'outgoing';
 };
 
-export function sampleShuttle(timeSinceContact: number, contact: Point3): ShuttlePose | null {
+export function sampleShuttle(timeSinceContact: number, contact: Point3, downAngle = 0): ShuttlePose | null {
   const approach = 750;
   const departure = 530;
   if (timeSinceContact <= -approach || timeSinceContact >= departure) return null;
@@ -15,11 +15,14 @@ export function sampleShuttle(timeSinceContact: number, contact: Point3): Shuttl
   const incoming = timeSinceContact < 0;
   const travel = incoming
     ? 0.96 * (-timeSinceContact / approach) ** 1.15
-    : 1.28 * (1 - Math.exp(-timeSinceContact / 260));
+    : (downAngle ? 2.8 : 1.28) * (1 - Math.exp(-timeSinceContact / (downAngle ? 190 : 260)));
   const turn = Math.min(1, Math.max(0, timeSinceContact / 105));
-  const flip = Math.PI * turn * turn * (3 - 2 * turn);
+  const incomingTilt = downAngle ? Math.PI / 3 : 0;
+  const flip = incomingTilt + (Math.PI - downAngle - incomingTilt) * turn * turn * (3 - 2 * turn);
   return {
-    corkTip: [contact[0], contact[1], contact[2] + travel],
+    corkTip: [contact[0],
+      contact[1] + travel * (incoming ? Math.sin(incomingTilt) : -Math.sin(downAngle)),
+      contact[2] + travel * Math.cos(incoming ? incomingTilt : downAngle)],
     tailDirection: [0, Math.sin(flip), Math.cos(flip)],
     opacity: Math.min(1, (approach + timeSinceContact) / 85, (departure - timeSinceContact) / 150),
     phase: incoming ? 'incoming' : timeSinceContact === 0 ? 'contact' : 'outgoing',
