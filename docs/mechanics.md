@@ -117,7 +117,17 @@ If the window closes without contact, it is a **whiff**.
 
 **Stroke type** comes from the predicted contact height relative to the feet (`strokeFor`):
 overhead ≥ 2.0 m, side 0.9–2.0 m, under < 0.9 m. A jump counts as 0.3 m lower.
-Forehand or backhand depends on which side of the body the ideal contact point is.
+**Forehand or backhand** (`strokeSide`, `SIDE` in `swing.ts`; spec S009) comes from how far the ideal
+contact point is to the player's right, in the player's own frame. The edge is the body centre for side
+strokes and 0.1 m to the left of it for overhead and under strokes. Within ±0.05 m of the edge the
+side doesn't change. The side is otherwise recomputed every tick while charging, except:
+- overhead and under: type and side are locked once the button is released or the best point is
+  0.2 s away (`SIDE.lockBefore`), through the contact;
+- in a lunge the side picked at its start holds;
+- side strokes: the actual contact picks the side, unless it is within ±0.05 m of the body centre.
+The side doesn't change the shot or its quality yet; the renderer uses it for the pose.
+Measured on AI vs AI (120 rallies per level): after the first choice the side changes in 0.2–0.5%
+of swings, never twice (before: 8–11% of swings changed side while charging, 22–37 of them twice or more).
 
 **Auto-lunge** (`World.autoLunge`, `AUTO_LUNGE`). The shot button lunges by itself when the shuttle is
 out of reach standing but reachable with a lunge:

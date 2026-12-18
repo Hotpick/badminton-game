@@ -8,8 +8,42 @@ import { solveAngleForSpeed, solveForApex } from './trajectory';
 import { v3 } from './vec3';
 import { AUTO_LUNGE, TELL, World } from './world';
 import { BASE_DEPTH } from './shots';
+import { newSwing } from './swing';
 
 describe('world', () => {
+  it.each([1, -1] as const)('updates a queued side swing as the player moves (side %s)', (side) => {
+    const w = new World();
+    const p = w.playerOf(side);
+    const inputs: Parameters<World['step']>[0] = [null, null];
+    p.pos = { x: 0.08 * side, y: 3.2 * side };
+    p.swing = { ...newSwing('flat'), swingAt: w.time + 0.1 };
+    w.launch(v3(0, 2.5 * side, 1.4), v3(0, 8 * side, 0), side === 1 ? -1 : 1);
+    w.step(inputs);
+    expect(p.swing?.phase).toBe('charge');
+    expect(p.swing?.forehand).toBe(false);
+
+    p.pos.x = -0.08 * side;
+    w.step(inputs);
+    expect(p.swing?.forehand).toBe(true);
+  });
+
+  it.each([
+    ['flat', 'drive', 1], ['flat', 'drive', -1],
+    ['soft', 'block', 1], ['soft', 'block', -1],
+  ] as const)('uses the actual side of a %s %s contact (side %s)', (family, shot, side) => {
+    for (const [right, prepared, expected] of [[0.08, false, true], [-0.08, true, false], [0, false, false], [0, true, true]] as const) {
+      const w = new World();
+      const p = w.playerOf(side);
+      p.pos = { x: 0, y: 3.2 * side };
+      p.swing = { ...newSwing(family), phase: 'swing', forehand: prepared };
+      w.launch(v3(right * side, 2.65 * side, 1.5), v3(0, 8 * side, 0), side === 1 ? -1 : 1);
+      w.step([null, null]);
+      const hit = w.drainEvents().find((e) => e.type === 'contact');
+      expect(hit?.shot).toBe(shot);
+      expect(p.swing?.forehand).toBe(expected);
+    }
+  });
+
   /** Кліар на гравця, що стоїть; відпуск «Високого» на `offset` с від найзручнішого моменту. */
   function releaseClear(offset: number) {
     const w = new World();

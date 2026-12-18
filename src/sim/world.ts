@@ -26,7 +26,7 @@ import {
   strokeFor,
 } from './shots';
 import { ShuttleState, createShuttle, launchShuttle, stepShuttle } from './shuttle';
-import { SWING, stepSwing } from './swing';
+import { SIDE, SWING, stepSwing, strokeSide } from './swing';
 import { predictFlight } from './trajectory';
 
 /**
@@ -307,10 +307,9 @@ export class World {
     // Ранній: під час заряду, щоб стопа стала в момент контакту.
     else if (p.swing?.phase === 'charge') this.autoLunge(i, AUTO_LUNGE.lead, AUTO_LUNGE.lead + lead);
     if (r.event === 'start' && p.swing) {
-      this.updateStroke(i);
       this.events.push({ type: 'swing', side: p.side });
     }
-    if (p.swing?.phase === 'charge' && p.swing.swingAt === null) this.updateStroke(i);
+    if (p.swing?.phase === 'charge' || (phaseBefore === 'charge' && p.swing?.phase === 'swing')) this.updateStroke(i);
     if (r.event === 'release' && p.swing) {
       this.idealTime[i] = this.seenIdeal[i] ?? this.idealContactTime(p);
       const ideal = this.idealTime[i];
@@ -387,16 +386,25 @@ export class World {
   /** Тип замаху з прогнозу: на якій висоті волан пройде через зону досяжності. */
   private updateStroke(i: 0 | 1): void {
     const p = this.players[i];
-    if (!p.swing) return;
+    const sw = p.swing;
+    if (!sw) return;
     if (this.server === p.side) {
-      p.swing.stroke = 'under';
-      p.swing.forehand = true;
+      sw.stroke = 'under';
+      sw.forehand = true;
       return;
     }
-    const ideal = this.idealContactPoint(p);
+    const ideal = this.best(p);
     if (ideal) {
-      p.swing.stroke = strokeFor(ideal.z, p.z);
-      p.swing.forehand = (ideal.x - p.pos.x) * p.side >= -0.1;
+      // S009: замах над головою чи знизу вже обрано (тип і сторона), коли кнопку відпущено або до
+      // найзручнішої точки лишилось SIDE.lockBefore. Якщо контакт вийде збоку, бік вирішить він (tryContact).
+      // Фіксація разова: інакше крок убік зсуває найзручнішу точку пізніше і знову «відкриває» вибір.
+      if (sw.sided && sw.stroke !== 'side' && (sw.swingAt !== null || ideal.t - this.time <= SIDE.lockBefore)) sw.sideLocked = true;
+      if (sw.sideLocked) return;
+      sw.stroke = strokeFor(ideal.pos.z, p.z);
+      // У випаді бік обрано на його старті: тіло їде до волана, і точка контакту «перетікає»
+      // зі «збоку» в «знизу» чи через центр — ракетка не перескакує на інший бік посеред випаду.
+      if (!(sw.sided && p.mode === 'lunge')) sw.forehand = strokeSide(sw.stroke, (ideal.pos.x - p.pos.x) * p.side, sw.forehand);
+      sw.sided = true;
     }
   }
 
@@ -470,6 +478,11 @@ export class World {
       if (s.pos.y * p.side <= 0) return; // ще не перелетів сітку
       if (!inReach(p, s.pos)) return;
       contact = clone(s.pos);
+      if (strokeFor(contact.z, p.z) === 'side') {
+        sw.stroke = 'side';
+        // Бік удару збоку вирішує фактичний контакт; у мертвій зоні біля центру — підготовлений.
+        sw.forehand = strokeSide('side', (contact.x - p.pos.x) * p.side, sw.forehand);
+      }
     }
 
     sw.contacted = true;

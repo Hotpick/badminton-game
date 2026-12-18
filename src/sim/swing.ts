@@ -21,6 +21,10 @@ export interface Swing {
   stroke: Stroke;
   /** Ракетка з боку forehand. */
   forehand: boolean;
+  /** Сторону вже обрано з прогнозу хоч раз (S009: до цього фіксації немає). */
+  sided: boolean;
+  /** Над головою чи знизу тип і сторону замаху зафіксовано (S009: відпуск або SIDE.lockBefore до контакту). */
+  sideLocked: boolean;
   /** Обман/затримка: вікно контакту зсувається пізніше. */
   deception: boolean;
   /** Абсолютний час початку swing (для таймінгу). */
@@ -52,6 +56,27 @@ export const SWING = {
   chargeRoot: 0.4,
 } as const;
 
+/** S009: стійка сторона удару — мертва зона біля межі сторін і фіксація перед контактом. */
+export const SIDE = {
+  /** Мертва зона навколо межі сторін, м: усередині сторона лишається попередньою. */
+  dead: 0.05,
+  /** Межа над головою й знизу: до 0.1 м ліворуч від центру тіла — ще форхенд. Збоку межа — 0. */
+  overheadEdge: -0.1,
+  /** За стільки секунд до найзручнішої точки сторона над головою й знизу більше не змінюється. */
+  lockBefore: 0.2,
+} as const;
+
+/**
+ * Сторона удару з зсуву точки контакту праворуч від центру тіла (`right`, у локальних координатах
+ * гравця). Біля межі (у мертвій зоні) лишається попередня сторона — сторона не «тремтить».
+ */
+export function strokeSide(stroke: Stroke, right: number, prev: boolean): boolean {
+  const edge = stroke === 'side' ? 0 : SIDE.overheadEdge;
+  if (right > edge + SIDE.dead) return true;
+  if (right < edge - SIDE.dead) return false;
+  return prev;
+}
+
 /** Частка звичайної швидкості руху під час замаху: від chargeMoveFactor (сила 0) до chargeRoot (сила 1). */
 export function swingMoveFactor(s: Swing | null): number {
   if (!s || s.phase === 'recover') return 1;
@@ -66,6 +91,8 @@ export function newSwing(family: ShotFamily, startedAt = 0): Swing {
     power: 0,
     stroke: 'side',
     forehand: true,
+    sided: false,
+    sideLocked: false,
     deception: false,
     releasedAt: 0,
     swingAt: null,
