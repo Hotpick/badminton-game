@@ -187,7 +187,9 @@ The attacker carries a risk too: a smash from a poor contact aims closer to the 
 **Reading a smash** (`TELL` and `World.tell` in `world.ts`). An overhead Power swing shows its
 direction `TELL.lead` = 0.18 s before the ideal contact. The court shows it as an orange strip on the
 defender's half, `±0.35` m around the x the smash will go to. The defender then has about 0.5 s
-instead of 0.3.
+instead of 0.3. Drills and lessons draw the same strip for the robot's smash feeds (`smash`,
+`smash-jump`): its target is chosen when the windup starts, and the strip shows `TELL.lead` before the
+feed until the rally ends. The robot never fakes.
 - From that moment the aim is **locked**: moving the stick no longer changes where the smash goes.
   A human commits the stick direction 0.18 s before contact.
 - **Deception (O)** leaves the aim free, so the strip may be a fake. The price is the usual

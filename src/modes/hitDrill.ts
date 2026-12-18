@@ -12,7 +12,7 @@ import { CHARACTER_APPEARANCES } from '../render/characterAppearance';
 import { PlayerView } from '../render/playerView';
 import { ShuttleView } from '../render/shuttleView';
 import { previewInterception } from '../render/interception';
-import { COLORS, groundCircle, toScreen } from '../render/view';
+import { COLORS, drawSmashLane, groundCircle, toScreen } from '../render/view';
 import { COURT, SIM_DT } from '../sim/constants';
 import { serveSpot } from '../sim/rules';
 import { PLAYER, SplitGrade, gradeSplit, requestSplit } from '../sim/player';
@@ -21,7 +21,7 @@ import { newSwing } from '../sim/swing';
 import { SHOT_PRESETS } from '../sim/shotPresets';
 import { solveShot } from '../sim/trajectory';
 import { lerp, v3 } from '../sim/vec3';
-import { ContactEvent, World } from '../sim/world';
+import { ContactEvent, TELL, World } from '../sim/world';
 import { toast } from '../ui/toast';
 import { Mode, TouchAction, fmt } from './mode';
 import type { PlayerSettings } from '../ui/settings';
@@ -118,6 +118,9 @@ export class HitDrill implements Mode {
 
   private phase: Phase = 'rest';
   private phaseTime = 0;
+  /** Розв'язок подачі робота: рахуємо на початку замаху, щоб смеш міг «видати» напрямок заздалегідь. */
+  private feedSol: ReturnType<typeof solveShot> | null = null;
+  private feedTarget: { x: number; y: number } | null = null;
   private hitTime = 0;
   private currentFeed: Feed | 'serve' = 'serve';
   private autoSplitDone = false;
@@ -285,7 +288,20 @@ export class HitDrill implements Mode {
       me.vel = { x: 0, y: 0 };
     }
     robot.prevPos = { ...robot.pos };
+    const from = v3(robot.pos.x, robot.pos.y, p.contactZ);
+    this.feedSol = null;
+    for (let i = 0; i < 6 && (!this.feedSol || this.feedSol.error > 0.3); i++) {
+      this.feedTarget = this.timingLesson ? timingFeed(this.feedSide).target : targetFor(this.currentFeed);
+      this.feedSol = solveShot(from, this.feedTarget, p.solve);
+    }
     this.setPhase('windup');
+  }
+
+  /** Смеш робота: напрямок видно за `TELL.lead` до удару й до кінця розіграшу — як у матчі. */
+  private get smashTellX(): number | null {
+    if (FEED_MOTION[this.currentFeed as Feed]?.[1] !== 'power' || !this.feedTarget) return null;
+    const shown = (this.phase === 'windup' && this.phaseTime >= WINDUP - TELL.lead) || this.phase === 'flight';
+    return shown ? this.feedTarget.x : null;
   }
 
   private feed(): void {
@@ -293,8 +309,7 @@ export class HitDrill implements Mode {
     const p = SHOT_PRESETS.find((s) => s.id === this.currentFeed)!;
     const robot = this.world.players[1];
     const from = v3(robot.pos.x, robot.pos.y, p.contactZ);
-    let sol = null;
-    for (let i = 0; i < 6 && (!sol || sol.error > 0.3); i++) sol = solveShot(from, this.timingLesson ? timingFeed(this.feedSide).target : targetFor(this.currentFeed), p.solve);
+    const sol = this.feedSol;
     if (!sol) {
       this.setPhase('rest');
       return;
@@ -395,6 +410,8 @@ export class HitDrill implements Mode {
       this.hud.rect(Math.round(f.x) - 6, Math.round(f.y), 12, 2).fill({ color: 0x000000, alpha: 0.5 });
       this.hud.rect(Math.round(f.x) - 6, Math.round(f.y), w, 2).fill(COLORS.predict);
     }
+    const tellX = this.smashTellX;
+    if (tellX !== null) drawSmashLane(g, -1, tellX);
     this.extraOverlay(g);
     if (this.landingMark) {
       groundCircle(g, this.landingMark.x, this.landingMark.y, 0.18, 12).stroke({ color: this.landingMark.color, width: 1, pixelLine: true });

@@ -117,3 +117,15 @@ export const COLORS = {
   launcher: 0x5ab4ff,
   target: 0xff8f3a,
 } as const;
+
+/**
+ * Читання смешу: помаранчева смуга на половині захисника (`side` — бік того, хто б'є),
+ * ±0.35 м навколо x, куди піде смеш. Матч і тренування малюють її однаково.
+ */
+export function drawSmashLane(g: Graphics, side: 1 | -1, x: number): void {
+  const y0 = -side * 1.8;
+  const y1 = -side * 6.2;
+  groundQuad(g, x - 0.35, Math.min(y0, y1), x + 0.35, Math.max(y0, y1))
+    .fill({ color: 0xff7a3d, alpha: 0.24 })
+    .stroke({ color: 0xff7a3d, alpha: 0.6, width: 1, pixelLine: true });
+}
