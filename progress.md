@@ -53,3 +53,17 @@ Original prompt: Create a dev page at /character-lab in badminton-game using the
 - Kept the original arrangement and abstract artwork on the advertising boards. Increased the height from 0.8 m to 1.35 m and the width from 3.2 m to 3.3 m.
 - Filled all 15 banner slots with brand logos. Banner dimensions and positions follow the existing court layout.
 - Logo art sources: [Badminton HQ](https://badmintonhq.co.uk/pages/brands) (adidas, Ashaway, Babolat, Carlton, HEAD, Karakal, Li-Ning, Victor, Yonex), [Central Sports](https://centralsports.co.uk/pages/brands) (Apacs, Hundred, JNICE, RSL), [FZ Forza](https://fz-forza.com/), and [Gosen Canada](https://www.gosencanada.com/). The atlas crops margins and fits each mark onto a banner face.
+
+## Tournament Hall
+
+- The shared court now renders the approved tournament hall with spectator stands on the right, a warm-up area and officials' tables on the left, and tournament banners behind the far baseline.
+- Chrome verified a live match with keyboard input and automatic zoom, the widest camera view, and resizing from desktop to portrait and back. The normal and wide camera views matched the approved mockup pixel for pixel outside the central court in the comparison. The production build passed. Vitest passed 528 tests, with four opt-in checks skipped.
+- The wall display reads the same match state as the HUD. It shows current-game points and marks each game won, including two-digit scores and the final game's result. Outside a match it shows dashes. Chrome verified the display after scoring, at the next game, after a match restart, and after viewport changes.
+
+## Courtside Coach
+
+- Human P1 has a coach beside the near half in matches against AI or a second player. The coach shows `good.` for a won rally or a random line from the ten English swears for a lost rally. The bubble lasts 1.6 seconds of match time, and the coach's random selection uses a separate source from the match and AI.
+- Chrome verified a live lost rally, all ten loss lines, the exact win line, the bubble timeout, portrait layout, and switching between human and AI-only matches.
+- Reduced the coach and speech bubble footprint and moved the coach farther from the sideline. Verified that the longest line and the entire figure fit the portrait viewport at normal and wide camera zoom.
+- Redrew the smaller coach with cartoon proportions, round glasses, a moustache, a whistle, and separate win and loss expressions. Reduced the caption from 7 to 6 internal pixels. Compared matched game frames and isolated 4× coach renders in Chrome, then verified the longest line in portrait.
+- Animated the coach's shoulders for two alternating arm waves on a loss, with the clipboard attached to the moving hand, and the head for two short nods on a win. Reduced the caption from 6 to 5 internal pixels. Chrome verified the gesture extremes, planted feet, rest pose, and portrait bounds.

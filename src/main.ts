@@ -1,5 +1,5 @@
 import './style.css';
-import { Application, Container, TextureSource } from 'pixi.js';
+import { Application, Container, Graphics, TextureSource } from 'pixi.js';
 import { athleteRendering } from './render/athleteRendering';
 import { CameraRig } from './render/cameraRig';
 import { HitDrill } from './modes/hitDrill';
@@ -11,7 +11,7 @@ import { lessonById } from './modes/lessons';
 import { Menu, MenuChoice, connectedPads } from './ui/menu';
 import { PauseScreen } from './ui/pauseScreen';
 import { createCourt } from './render/court';
-import { loadBoardLogos } from './render/hall';
+import { drawWallScore } from './render/hall';
 import { CAMERA, COLORS, VIEW_H, VIEW_W, setViewport, toGround } from './render/view';
 import { FixedLoop } from './sim/loop';
 import { IS_TOUCH, isMobileLayout, landscapeQuery, syncUiClasses, touchControlsOn } from './ui/device';
@@ -45,15 +45,19 @@ stage.appendChild(app.canvas);
 // Увесь світ в одному контейнері — камера-риг масштабує його під час високих ударів.
 const world = new Container();
 app.stage.addChild(world);
-const boardLogos = await loadBoardLogos();
 const courtLayer = new Container();
 world.addChild(courtLayer);
-courtLayer.addChild(createCourt(boardLogos));
+courtLayer.addChild(createCourt());
+const wallScore = world.addChild(new Graphics({ label: 'Wall score' }));
 const rig = new CameraRig(world);
 
 // ---------- Режими й меню ----------
 let mode: Mode | undefined;
 const loop = new FixedLoop(() => mode!.step());
+
+function refreshWallScore(): void {
+  drawWallScore(wallScore, mode instanceof MatchMode ? mode.match : undefined);
+}
 
 /**
  * Масштаб pixel art під доступний простір. На широкому екрані — цілий (рівні пікселі);
@@ -68,8 +72,9 @@ function fit(): void {
   if (changed) {
     setViewport(next.w, next.h, next.cy);
     for (const c of courtLayer.removeChildren()) c.destroy({ children: true });
-    courtLayer.addChild(createCourt(boardLogos));
+    courtLayer.addChild(createCourt());
     mode?.onViewportChange?.();
+    refreshWallScore();
   }
   const raw = Math.min(stage.clientWidth / VIEW_W, stage.clientHeight / VIEW_H);
   const scale = mobile ? Math.max(0.5, raw) : Math.max(1, Math.floor(raw));
@@ -91,7 +96,11 @@ function setMode(next: Mode): void {
   }
   mode = next;
   world.addChild(mode.layer);
-  mode.setOnChange(queuePanel);
+  mode.setOnChange(() => {
+    refreshWallScore();
+    queuePanel();
+  });
+  refreshWallScore();
   mode.onTimeScale?.(loop.timeScale);
   renderPanel();
 }

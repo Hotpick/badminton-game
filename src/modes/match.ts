@@ -10,6 +10,7 @@ import type { Settings } from '../ui/settings';
 import { lookAhead } from '../render/cameraRig';
 import { createNet, drawNet } from '../render/court';
 import { CHARACTER_APPEARANCES } from '../render/characterAppearance';
+import { CoachView } from '../render/coachView';
 import { PlayerView } from '../render/playerView';
 import { ShuttleView } from '../render/shuttleView';
 import { previewInterception } from '../render/interception';
@@ -82,6 +83,7 @@ export class MatchMode implements Mode {
   private readonly views: [PlayerView, PlayerView] = [new PlayerView(CHARACTER_APPEARANCES.blue), new PlayerView(CHARACTER_APPEARANCES.red)];
   private readonly shuttleView = new ShuttleView();
   private readonly scoreboard: Scoreboard;
+  private readonly coach: CoachView | null;
 
   private phase: Phase = 'serve';
   private phaseTime = 0;
@@ -128,6 +130,8 @@ export class MatchMode implements Mode {
     this.views[0].showBase = !config.p1Ai;
     this.views[1].showBase = config.opponent.kind === 'gamepad';
 
+    this.coach = config.p1Ai ? null : new CoachView();
+    if (this.coach) this.layer.addChild(this.coach.container);
     this.scoreboard = new Scoreboard(this.names);
     this.setupServe();
     this.announceToss();
@@ -143,6 +147,7 @@ export class MatchMode implements Mode {
 
   dispose(): void {
     this.scoreboard.dispose();
+    this.coach?.container.destroy({ children: true });
   }
 
   usesPad(index: number): boolean {
@@ -183,6 +188,7 @@ export class MatchMode implements Mode {
 
   step(): void {
     this.phaseTime += SIM_DT;
+    this.coach?.step(SIM_DT);
     const inputs: [ReturnType<Controller['poll']>, ReturnType<Controller['poll']>] = [this.controllers[0].poll(), this.controllers[1].poll()];
     if (this.phase === 'point' || this.phase === 'over') {
       // Між розіграшами гравці стоять (гальмують) і не б'ють — потім їх ставлять на подачу.
@@ -233,6 +239,7 @@ export class MatchMode implements Mode {
   private endRally(winner: PlayerId, reason: FaultReason): void {
     // Для подачі «правильне» поле приймача рахується до нарахування очка.
     const notices = awardPoint(this.match, winner);
+    this.coach?.react(winner === 0);
     this.lastRally = { winner, reason, shots: this.shots };
     this.views.forEach((view, i) => view.react(this.world.players[i], i === winner));
     this.stats.rallies++;
@@ -293,6 +300,7 @@ export class MatchMode implements Mode {
   onViewportChange(): void {
     this.net.clear();
     drawNet(this.net);
+    this.coach?.layout();
   }
 
   cameraPoints() {
@@ -317,6 +325,7 @@ export class MatchMode implements Mode {
   }
 
   private restart(): void {
+    this.coach?.reset();
     Object.assign(this.match, newMatch(this.config.system, coinToss()));
     this.stats = { rallies: 0, longest: 0, shots: 0 };
     this.setupServe();
