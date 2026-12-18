@@ -1,6 +1,6 @@
 # S008 — Навчання: курс і бібліотека механік
 
-Статус: approved · Зачіпає: src/modes/tutorial.ts, src/modes/lessons.ts, src/modes/drillFeeds.ts, src/modes/hitDrill.ts, src/modes/mode.ts, src/ui/menu.ts, src/ui/pauseScreen.ts, src/ui/tutorialProgress.ts, src/main.ts, src/sim/world.ts, src/ai/aiPlayer.ts · Залежить від: S001, S003, S004, S005, S007
+Статус: approved · Зачіпає: src/modes/tutorial.ts, src/modes/lessons.ts, src/modes/drillFeeds.ts, src/modes/hitDrill.ts, src/modes/mode.ts, src/ui/menu.ts, src/ui/pauseScreen.ts, src/ui/tutorialProgress.ts, src/main.ts, src/sim/world.ts, src/ai/aiPlayer.ts, src/modes/finalLesson.ts, src/modes/match.ts · Залежить від: S001, S003, S004, S005, S007
 
 Погоджено з користувачем 2026-12-18. Числа в умовах уроків — стартові, їх підбираємо, коли самі
 проходимо уроки. Процес — `docs/specs/README.md`.
@@ -202,7 +202,7 @@ U / LB, O / RB, Space / RT, Shift / LT).
 | E1 | Пункт меню, екран «Навчання», виконавець уроків (кроки, лічильник, пауза), прогрес, питання першого запуску, асисти уроку, уроки 1–2 і «Практика» | done |
 | E2 | Уроки 3–5, зони й позначки на підлозі, перехід до матчу (§2.8) | done |
 | E3 | Демонстрація, уроки 6–8 | done |
-| E4 | Уроки 9–11, точні підказки, «Пропустити» | planned |
+| E4 | Уроки 9–11, точні підказки, «Пропустити» | done |
 | E5 | Сенсор: підказки жестами | planned |
 
 ## 7. Журнал змін
@@ -228,3 +228,14 @@ U / LB, O / RB, Space / RT, Shift / LT).
 - 2026-12-18 — Тренування й навчання тепер показують смугу читання смешу робота, як у матчі
   (`drawSmashLane`): ціль подачі рахується на початку замаху, смуга — за `TELL.lead` до удару й до
   кінця розіграшу. Урок 8, крок 1 про неї каже. Фізику не змінено (S008-I1).
+- 2026-12-18 — E4 зроблено: уроки 9–11, точні підказки (`errorOf`, `TIPS`, після `TIP_AFTER` = 3
+  однакових помилок поспіль, лише в уроці) і «Пропустити» (`SKIP_AFTER`: 20 спроб або 180 с гри на
+  кроці; кнопка в паузі, рядок у підказці). Урок 9: slice-дроп (`slice-drop` чи `reverse-slice`) і удар
+  з обманом (`FeedResult.deceived`). Урок 10: 8 поспіль у корт без «не встиг» (`readiness` — повна),
+  пауза робота 0.4 с замість 1 с (`LessonStep.rest`). Урок 11 — окремий режим
+  `src/modes/finalLesson.ts` поверх звичайного `MatchMode` (3×15, AI «Легкий»): `MatchConfig.onRally`
+  повідомляє про розіграш, асисти уроку — у копію налаштувань для матчу (S008-I2); коли AI виграв 5,
+  рахунок уроку й матч починаються з 0:0 (`RecordResult` 'reset'). Табло матчу на час уроку сховане:
+  рахунок веде панель уроку. Показ ШІ: `force` отримав `slice` і `deceive`; slice у показі тримається
+  весь замах, бо ШІ натискає його лише у фазі `swing`, а контакт буває на тому ж кроці — у звичайній
+  грі це не змінено.

@@ -6,8 +6,9 @@ import { HitDrill } from './modes/hitDrill';
 import { Mode } from './modes/mode';
 import { ShotLab } from './modes/shotLab';
 import { MatchMode } from './modes/match';
-import { Tutorial } from './modes/tutorial';
-import { lessonById } from './modes/lessons';
+import { Tutorial, type TutorialOptions } from './modes/tutorial';
+import { isRallyLesson, lessonById } from './modes/lessons';
+import { FinalLesson } from './modes/finalLesson';
 import { Menu, MenuChoice, connectedPads } from './ui/menu';
 import { PauseScreen } from './ui/pauseScreen';
 import { createCourt } from './render/court';
@@ -56,7 +57,7 @@ let mode: Mode | undefined;
 const loop = new FixedLoop(() => mode!.step());
 
 function refreshWallScore(): void {
-  drawWallScore(wallScore, mode instanceof MatchMode ? mode.match : undefined);
+  drawWallScore(wallScore, mode instanceof MatchMode ? mode.match : mode instanceof FinalLesson ? mode.matchMode.match : undefined);
 }
 
 /**
@@ -136,9 +137,10 @@ function fromMenu(c: MenuChoice): void {
   setPaused(false);
 }
 
-function newTutorial(id: number, practice: boolean): Tutorial {
-  return new Tutorial({
-    lesson: lessonById(id)!,
+function newTutorial(id: number, practice: boolean): Mode {
+  const lesson = lessonById(id)!;
+  const opts: TutorialOptions = {
+    lesson,
     practice,
     touch: touchControlsOn(menu.settings) ? menu.settings : null,
     progress: menu.progress,
@@ -150,7 +152,9 @@ function newTutorial(id: number, practice: boolean): Tutorial {
       pause.hide();
       menu.showTutorial(true);
     },
-  });
+  };
+  // Урок 11 — справжні розіграші проти AI, решта — подачі робота.
+  return isRallyLesson(lesson) ? new FinalLesson({ ...opts, settings: menu.settings, p1Pad: connectedPads()[0] ?? null }) : new Tutorial(opts);
 }
 
 const menu = new Menu(fromMenu, () => setPaused(false));

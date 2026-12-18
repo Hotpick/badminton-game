@@ -248,6 +248,7 @@ export class Menu {
 
   private title(screen: Screen): string {
     if (screen === 'lesson') return `Урок ${this.lessonId}`;
+    if (screen === 'lesson-done' && this.lessonSkipped()) return 'Урок пропущено';
     return TITLES[screen];
   }
 
@@ -318,11 +319,15 @@ export class Menu {
     ];
   }
 
+  private lessonSkipped(): boolean {
+    return lessonProgress(this.progress, this.lessonId).status === 'skipped';
+  }
+
   private lessonDoneItems(): Item[] {
     const l = lessonById(this.lessonId)!;
     const next = this.nextLesson();
     return [
-      { kind: 'head', label: `${l.id}. ${l.name} ✓` },
+      { kind: 'head', label: `${l.id}. ${l.name} ${this.lessonSkipped() ? '↷' : '✓'}` },
       ...(next && isReady(next)
         ? [{ kind: 'action' as const, label: `Далі: Урок ${next.id} · ${next.name}`, primary: true, focus: true, hint: next.summary, act: () => this.pick({ kind: 'lesson', lesson: next.id, practice: false }) }]
         : []),

@@ -5,7 +5,9 @@ import { type TutorialProgress, markLesson, saveProgress } from '../ui/tutorialP
 import { AI_LEVELS, AiPlayer } from '../ai/aiPlayer';
 import { SHOT_FAMILIES } from '../input/types';
 import { HitDrill, type FeedResult } from './hitDrill';
-import { type Device, type Lesson, LessonRun, hasDemo, lessonAssists, withButtons } from './lessons';
+import { type Device, type ErrorKind, type Lesson, LessonRun, TIPS, errorOf, hasDemo, lessonAssists, withButtons } from './lessons';
+import { readinessTier } from '../sim/shots';
+import { SIM_DT } from '../sim/constants';
 import { Mode, TouchAction } from './mode';
 
 /** Позначку чи базу вважаємо досягнутою ближче за це (м). */
@@ -52,6 +54,9 @@ export class Tutorial implements Mode {
   private demoTick = false;
   private demoKeys = '';
   private splitFlashUntil = 0;
+  /** Звична пауза робота між подачами (крок може її скоротити). */
+  private readonly baseRest: number;
+  private skipShown = false;
   private readonly onKeyDown = (e: KeyboardEvent) => {
     if (e.code !== 'Escape' && e.code !== 'KeyM') this.setDevice('kb');
     if (this.drill.autopilot && !DEMO_KEEP.has(e.code)) this.stopDemo();
@@ -65,6 +70,7 @@ export class Tutorial implements Mode {
     this.title = practice ? `Практика · ${lesson.name}` : `Урок ${lesson.id} · ${lesson.name}`;
     this.run = new LessonRun(lesson, practice);
     this.drill = new HitDrill(undefined, touch);
+    this.baseRest = this.drill.rest;
     this.applyAssists();
     this.drill.timingLesson = lesson.id === 2;
     this.drill.onResult = (r) => this.onResult(r);
@@ -168,6 +174,7 @@ export class Tutorial implements Mode {
       this.applyAssists();
     }
     this.drill.feeds = this.run.done ? null : this.run.step.feeds;
+    this.drill.rest = (!this.run.done && this.run.step.rest) || this.baseRest;
     this.marker = 0;
     this.toBase = false;
     this.drill.restart();
@@ -188,6 +195,12 @@ export class Tutorial implements Mode {
     }
     this.drill.step();
     this.updateDemoKeys();
+    if (!this.demoing) this.run.tick(SIM_DT);
+    if (this.run.canSkip !== this.skipShown) {
+      this.skipShown = this.run.canSkip;
+      this.renderHud();
+      this.onChange();
+    }
     const cue = this.hud.querySelector('.cue');
     if (cue) {
       const left = this.drill.timeLeft;
@@ -242,7 +255,7 @@ export class Tutorial implements Mode {
       this.renderHud();
       return;
     }
-    const ok = this.run.judge({
+    const attempt = {
       outcome: r.outcome,
       timing: c && c.timing !== 'none' ? c.timing : null,
       power: c?.power ?? null,
@@ -251,12 +264,15 @@ export class Tutorial implements Mode {
       landing: r.landing,
       shot: c?.shot ?? null,
       lunged: r.lunged,
-    });
-    this.count(ok, r.outcome === 'in');
+      deceived: r.deceived,
+      ready: !!c && readinessTier(c.readiness) === 'ready',
+    };
+    const ok = this.run.judge(attempt);
+    this.count(ok, r.outcome === 'in', errorOf(attempt));
   }
 
-  private count(ok: boolean, inCourt?: boolean): void {
-    const res = this.run.record(ok, { slow: this.slow, inCourt });
+  private count(ok: boolean, inCourt?: boolean, error?: ErrorKind | null): void {
+    const res = this.run.record(ok, { slow: this.slow, inCourt, error });
     if (res === 'step-done') {
       toast([{ text: 'Крок пройдено', cls: 'ok' }, { text: `Далі: крок ${this.run.stepIndex + 1} з ${this.run.lesson.steps.length}` }], 1600);
       this.applyStep();
@@ -271,6 +287,13 @@ export class Tutorial implements Mode {
     }
     this.renderHud();
     this.onChange();
+  }
+
+  /** «Пропустити»: урок позначено пропущеним, курс іде далі (S008 §2.4). */
+  private skip(): void {
+    markLesson(this.opts.progress, this.run.lesson.id, 'skipped');
+    saveProgress(this.opts.progress);
+    this.opts.onFinish(this.run.lesson);
   }
 
   private restartStep(): void {
@@ -328,7 +351,9 @@ export class Tutorial implements Mode {
       return `${r.step.goal}: ${r.successes} з ${r.attempts} (${pct(r.successes, r.attempts)}) · серія ${r.streak}, рекорд ${r.bestStreak}${court}`;
     }
     const of = r.step.of ? ` <span class="sub">з останніх ${r.step.of}</span>` : '';
-    return `${r.step.goal}: <b>${r.have} / ${r.step.need}</b>${of}`;
+    const tip = r.tip ? `<div class="tip">${withButtons(TIPS[r.tip], this.device, (b) => `<kbd>${b}</kbd>`)}</div>` : '';
+    const skip = r.canSkip ? `<div class="sub">Не виходить? ${this.device === 'kb' ? '<kbd>Esc</kbd>' : 'Пауза'} → «Пропустити урок»</div>` : '';
+    return `${r.step.goal}: <b>${r.have} / ${r.step.need}</b>${of}${tip}${skip}`;
   }
 
   private demoLine(): string {
@@ -379,6 +404,7 @@ export class Tutorial implements Mode {
     return [
       { label: 'Почати крок заново', run: () => this.restartStep(), resume: true },
       ...(!this.run.done && hasDemo(this.run.step) ? [{ label: 'Показати (ШІ)', run: () => this.startDemo(), resume: true }] : []),
+      ...(this.run.canSkip ? [{ label: 'Пропустити урок', run: () => this.skip(), resume: true }] : []),
       ...(this.run.practice && steps > 1 ? [{ label: `Крок ${this.run.stepIndex + 1}/${steps} → наступний`, run: () => this.nextStep(), resume: true }] : []),
       // resume: інакше пауза знову з'явиться поверх меню.
       { label: 'До списку уроків', run: () => this.opts.onExitToList(), resume: true },

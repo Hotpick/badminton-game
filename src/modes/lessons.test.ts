@@ -4,7 +4,7 @@ import { inSinglesCourt } from '../sim/constants';
 import type { PlayerSettings } from '../ui/settings';
 import { emptyProgress, lessonProgress, loadProgress, markLesson, nextLessonId, resetProgress, saveProgress } from '../ui/tutorialProgress';
 import { FEED_MOTION } from './drillFeeds';
-import { AIM_ZONES, LESSONS, LessonRun, type ShotAttempt, hasDemo, isReady, lessonAssists, lessonById, lessonsFor, withButtons } from './lessons';
+import { AIM_ZONES, LESSONS, LessonRun, SKIP_AFTER, type ShotAttempt, errorOf, hasDemo, isRallyLesson, isReady, lessonAssists, lessonById, lessonsFor, withButtons } from './lessons';
 import { AI_LEVELS, AiPlayer } from '../ai/aiPlayer';
 import { World } from '../sim/world';
 import { v3 } from '../sim/vec3';
@@ -12,8 +12,8 @@ import { v3 } from '../sim/vec3';
 const tutorialSource = import.meta.glob<string>('./tutorial.ts', { query: '?raw', import: 'default', eager: true });
 
 const ready = LESSONS.filter(isReady);
-const good: ShotAttempt = { outcome: 'in', timing: 'good', power: 0.9, split: 'none', family: 'high', landing: { x: -2, y: -6 }, shot: 'clear', lunged: false };
-const late: ShotAttempt = { outcome: 'out', timing: 'late', power: 0.9, split: 'none', family: 'soft', landing: { x: 3, y: -1 }, shot: 'drop', lunged: false };
+const good: ShotAttempt = { outcome: 'in', timing: 'good', power: 0.9, split: 'none', family: 'high', landing: { x: -2, y: -6 }, shot: 'clear', lunged: false, deceived: false, ready: true };
+const late: ShotAttempt = { outcome: 'out', timing: 'late', power: 0.9, split: 'none', family: 'soft', landing: { x: 3, y: -1 }, shot: 'drop', lunged: false, deceived: false, ready: true };
 
 describe('S008 lessons', () => {
   it('S008-I1: lessons feed only existing robot presets and set only player assists', () => {
@@ -196,7 +196,7 @@ describe('S008 lessons', () => {
   it('a demo presses the button its step asks for', () => {
     for (const l of LESSONS) for (const s of l.steps) {
       if (!hasDemo(s) || !s.demo || !s.demo.family) continue;
-      expect(s.judge?.({ ...good, family: s.demo.family, shot: s.demo.jump ? 'smash-jump' : good.shot, lunged: true }), `${l.name}: ${s.goal}`).toBe(true);
+      expect(s.judge?.({ ...good, family: s.demo.family, shot: s.demo.jump ? 'smash-jump' : s.demo.slice ? 'slice-drop' : good.shot, lunged: true, deceived: !!s.demo.deceive }), `${l.name}: ${s.goal}`).toBe(true);
     }
     expect(LESSONS.filter((l) => l.autoDemo).map((l) => l.id)).toEqual([6, 7, 8]);
     expect(hasDemo(lessonById(1)!.steps[0])).toBe(false);
@@ -216,8 +216,104 @@ describe('S008 lessons', () => {
     expect(new Set(plain.map((c) => c.family)).size).toBeGreaterThan(1);
     expect(choose({ family: 'soft' }).every((c) => c.family === 'soft')).toBe(true);
     expect(choose({ family: 'power', jump: true }).every((c) => c.family === 'power' && c.jump)).toBe(true);
+    expect(choose({ family: 'soft', slice: true, deceive: true }).every((c) => (c as unknown as { slice: boolean; deception: boolean }).slice && (c as unknown as { deception: boolean }).deception)).toBe(true);
     // Без примусу — ті самі рішення (і та сама послідовність випадкових чисел).
     expect(choose(null)).toEqual(plain);
+  });
+
+  it('lesson 9 counts slice drops and deceptive shots in the court', () => {
+    const run = new LessonRun(lessonById(9)!, false);
+    expect(run.judge({ ...good, family: 'soft', shot: 'slice-drop' })).toBe(true);
+    expect(run.judge({ ...good, family: 'soft', shot: 'reverse-slice' })).toBe(true);
+    expect(run.judge({ ...good, family: 'soft', shot: 'drop' })).toBe(false);
+    expect(run.judge({ ...good, shot: 'slice-drop', outcome: 'out' })).toBe(false);
+    run.goTo(1);
+    expect(run.judge({ ...good, deceived: true })).toBe(true);
+    expect(run.judge({ ...good, deceived: false })).toBe(false);
+  });
+
+  it('lesson 10 wants 8 in a row in the court without being rushed, with a short pause between feeds', () => {
+    const run = new LessonRun(lessonById(10)!, false);
+    expect(run.step.rest).toBeLessThan(1);
+    expect(run.judge({ ...good, ready: false })).toBe(false);
+    for (let i = 0; i < 7; i++) run.record(true, { slow: false });
+    run.record(false, { slow: false });
+    expect(run.done).toBe(false);
+    for (let i = 0; i < 7; i++) expect(run.record(true, { slow: false })).toBe('counted');
+    expect(run.record(true, { slow: false })).toBe('lesson-done');
+  });
+
+  it('lesson 11: win 3 rallies before the AI wins 5; otherwise the count starts again', () => {
+    const l = lessonById(11)!;
+    expect(isRallyLesson(l)).toBe(true);
+    expect(LESSONS.filter(isRallyLesson).map((x) => x.id)).toEqual([11]);
+    const run = new LessonRun(l, false);
+    run.record(true, { slow: false });
+    run.record(true, { slow: false });
+    for (let i = 0; i < 4; i++) expect(run.record(false, { slow: false })).toBe('counted');
+    expect([run.have, run.lost]).toEqual([2, 4]);
+    expect(run.record(false, { slow: false })).toBe('reset');
+    expect([run.have, run.lost]).toEqual([0, 0]);
+    // Спроби на кроці лишаються — для «Пропустити».
+    expect(run.attempts).toBe(7);
+    run.record(true, { slow: false });
+    run.record(false, { slow: false });
+    run.record(true, { slow: false });
+    expect(run.record(true, { slow: false })).toBe('lesson-done');
+  });
+
+  it('S008-I3: a rally in slow motion does not count in lesson 11', () => {
+    const run = new LessonRun(lessonById(11)!, false);
+    for (let i = 0; i < 6; i++) expect(run.record(false, { slow: true })).toBe('ignored');
+    expect(run.lost).toBe(0);
+  });
+
+  it('names the mistake of a failed attempt', () => {
+    expect(errorOf({ ...late, outcome: 'missed', timing: null })).toBe('missed');
+    expect(errorOf({ ...late, outcome: 'whiff', timing: null })).toBe('whiff');
+    expect(errorOf({ ...late, outcome: 'in' })).toBe('late');
+    expect(errorOf({ ...good, timing: 'early' })).toBe('early');
+    expect(errorOf({ ...good, ready: false })).toBe('rushed');
+    expect(errorOf({ ...good, outcome: 'out' })).toBe('out');
+    expect(errorOf({ ...good, outcome: 'net' })).toBe('net');
+    expect(errorOf(good)).toBe(null);
+  });
+
+  it('a targeted tip shows after 3 identical mistakes in a row and goes away after a success', () => {
+    const run = new LessonRun(lessonById(3)!, false);
+    const fail = (error: Parameters<LessonRun['record']>[1]['error']) => run.record(false, { slow: false, error });
+    fail('late');
+    fail('late');
+    expect(run.tip).toBe(null);
+    fail('late');
+    expect(run.tip).toBe('late');
+    fail('out');
+    expect(run.tip).toBe(null);
+    fail('out');
+    fail('out');
+    expect(run.tip).toBe('out');
+    run.record(false, { slow: true, error: 'net' });
+    expect(run.tip).toBe('out');
+    run.record(true, { slow: false });
+    expect(run.tip).toBe(null);
+    const practice = new LessonRun(lessonById(3)!, true);
+    for (let i = 0; i < 3; i++) practice.record(false, { slow: false, error: 'late' });
+    expect(practice.tip).toBe(null);
+  });
+
+  it('«Skip» appears after about 20 attempts or 3 minutes on a step, only in a lesson', () => {
+    const run = new LessonRun(lessonById(3)!, false);
+    for (let i = 0; i < SKIP_AFTER.attempts - 1; i++) run.record(false, { slow: false });
+    expect(run.canSkip).toBe(false);
+    run.record(false, { slow: false });
+    expect(run.canSkip).toBe(true);
+    run.restartStep();
+    expect(run.canSkip).toBe(false);
+    run.tick(SKIP_AFTER.seconds);
+    expect(run.canSkip).toBe(true);
+    const practice = new LessonRun(lessonById(3)!, true);
+    practice.tick(SKIP_AFTER.seconds);
+    expect(practice.canSkip).toBe(false);
   });
 
   it('auto-return is off in every lesson: going back to the base is part of the lesson', () => {

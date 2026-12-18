@@ -338,6 +338,11 @@ Only Medium and Hard use jump smash, slice and deception (Hard does so 15–30% 
   An AI demo (Hard `AiPlayer` at 0.5×, 3 feeds, buttons highlighted) plays a step for the player: on its
   own before the first try of each step in lessons 6–8, otherwise from the pause menu. Any button stops it,
   and demo shots never count.
+  9 Slice & deception (3 slice drops, then 3 deceptive shots in the court), 10 Positional play (8 in a
+  row in the court without "не встиг", robot pause 0.4 s instead of 1 s), 11 Final (real rallies against
+  the Easy AI on a normal match: win 3 before the AI wins 5, otherwise the count restarts at 0:0).
+  After 3 identical mistakes in a row a targeted tip shows until the next success. After 20 attempts or
+  3 minutes on a step the pause menu offers «Пропустити урок» (status skipped).
 - **Training** (`src/modes/hitDrill.ts`): a robot feeds and you return. Drills: mixed, rear, front,
   defence, serve (switch with F). The assist toggles and the reach-zone view are there too.
   This is the only place where split-step timing is graded.

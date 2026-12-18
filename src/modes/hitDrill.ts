@@ -52,6 +52,8 @@ export interface FeedResult {
   landing: { x: number; y: number };
   /** Удар зроблено з випаду. */
   lunged: boolean;
+  /** Удар з обманом (затримка контакту). */
+  deceived: boolean;
 }
 
 const WINDUP = 0.55;
@@ -145,6 +147,7 @@ export class HitDrill implements Mode {
   /** Що гравець «натискав» на останньому кроці (показ підсвічує ці кнопки). */
   lastInput: PlayerInput | null = null;
   private lunged = false;
+  private deceived = false;
   /** Додаткова розмітка на підлозі (позначки уроку). */
   extraOverlay: (g: Graphics) => void = () => {};
 
@@ -227,6 +230,7 @@ export class HitDrill implements Mode {
         this.playerView.strike(this.world.players[0], e.contact, e.shot);
         this.contact = e;
         this.lunged = this.world.players[0].mode === 'lunge';
+        this.deceived = !!this.world.players[0].swing?.deception;
         const t = TIMING_LABEL[e.timing];
         toast([{ text: shotCaption(e.shot, e.intended) }, { text: `${t.text}${lateTag(e.readiness)}${lowTag(e.shot, e.contact)} · ${this.timingLesson ? 'якість ' : ''}${Math.round(e.quality * 100)}% · ${Math.round(e.speed * 3.6)} км/год`, cls: lateTag(e.readiness) || lowTag(e.shot, e.contact) ? 'warn' : t.cls }]);
         this.touch?.feedback(e.timing === 'perfect', this.vibration);
@@ -322,7 +326,7 @@ export class HitDrill implements Mode {
 
   private finish(outcome: Outcome, pos: { x: number; y: number }): void {
     const split = this.serving ? 'none' : gradeSplit(this.world.players[0].lastSplitLand, this.hitTime);
-    this.last = { feed: this.currentFeed, outcome, split, contact: this.contact, landing: { x: pos.x, y: pos.y }, lunged: !!this.contact && this.lunged };
+    this.last = { feed: this.currentFeed, outcome, split, contact: this.contact, landing: { x: pos.x, y: pos.y }, lunged: !!this.contact && this.lunged, deceived: !!this.contact && this.deceived };
     const t = this.totals;
     t.feeds++;
     if (this.contact) {

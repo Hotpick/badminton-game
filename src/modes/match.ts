@@ -49,6 +49,8 @@ export interface MatchConfig {
   settings: Settings;
   /** Якщо задано — P1 теж AI (режим «AI проти AI»). */
   p1Ai?: AiLevelId;
+  /** Розіграш завершено (урок 11 навчання веде свій рахунок, S008). */
+  onRally?: (winner: PlayerId) => void;
 }
 
 type Phase = 'serve' | 'rally' | 'point' | 'over';
@@ -263,6 +265,7 @@ export class MatchMode implements Mode {
       this.setPhase('point');
     }
     this.onChange();
+    this.config.onRally?.(winner);
   }
 
   render(alpha: number): void {
@@ -317,7 +320,8 @@ export class MatchMode implements Mode {
     return false;
   }
 
-  private restart(): void {
+  /** Новий матч з 0:0. */
+  restart(): void {
     this.coach?.reset();
     Object.assign(this.match, newMatch(this.config.system, coinToss()));
     this.stats = { rallies: 0, longest: 0, shots: 0 };

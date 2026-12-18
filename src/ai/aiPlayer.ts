@@ -148,7 +148,7 @@ export class AiPlayer implements Controller {
    * Показ у навчанні (S008): яку кнопку натиснути і чи стрибати на смеш. null — звичайна гра;
    * тоді вибір і послідовність випадкових чисел ті самі, що без цього поля.
    */
-  force: { family?: ShotFamily; jump?: boolean } | null = null;
+  force: { family?: ShotFamily; jump?: boolean; slice?: boolean; deceive?: boolean } | null = null;
 
   constructor(
     private readonly world: World,
@@ -292,6 +292,8 @@ export class AiPlayer implements Controller {
       input.move = this.aimVector(c);
       input.slice = c.slice;
     }
+    // Показ у навчанні: slice тримаємо весь замах (як обман), щоб World точно прочитав його в момент контакту.
+    if (this.force?.slice) input.slice = c.slice;
     return input;
   }
 
@@ -560,22 +562,23 @@ export class AiPlayer implements Controller {
     const overheadDrop = family === 'soft' && stroke === 'overhead';
     const smash = family === 'power' && stroke === 'overhead';
     // Обман: дроп із затримкою або смеш, чий замах показує інший бік (читання смешу, World.tell).
-    const deception = (family === 'soft' || smash) && r() < L.deception;
+    const deception = this.forced('deceive', (family === 'soft' || smash) && r() < L.deception);
     const fakeX = Math.abs(aimX) >= 0.3 ? -aimX : r() < 0.5 ? -0.8 : 0.8;
     return {
       family,
       power,
       aimX,
       depth,
-      slice: overheadDrop && r() < L.slice,
+      slice: this.forced('slice', overheadDrop && r() < L.slice),
       deception,
       showX: smash && deception ? fakeX : aimX,
-      jump: this.jumpFor(family === 'power' && stroke === 'overhead' && contact.z >= 2.3 && zone !== 'rear' && r() < L.jumpSmash),
+      jump: this.forced('jump', family === 'power' && stroke === 'overhead' && contact.z >= 2.3 && zone !== 'rear' && r() < L.jumpSmash),
     };
   }
 
-  private jumpFor(chosen: boolean): boolean {
-    return this.force?.jump ?? chosen;
+  /** Показ у навчанні може примусити прапорець; власний вибір усе одно рахуємо — щоб не зсунути випадкові числа. */
+  private forced(key: 'jump' | 'slice' | 'deceive', chosen: boolean): boolean {
+    return this.force?.[key] ?? chosen;
   }
 
   /** Приціл у координатах стіка (екран): x — світовий x, y — до/від камери. */

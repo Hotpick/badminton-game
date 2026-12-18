@@ -45,12 +45,44 @@ export interface ShotAttempt {
   shot: ShotType | null;
   /** Удар з випаду. */
   lunged: boolean;
+  /** Удар з обманом (затримка контакту). */
+  deceived: boolean;
+  /** Гравець устиг підготуватися (без «не встиг»); false — не влучив по волану. */
+  ready: boolean;
 }
+
+/** Типова помилка спроби — під неї точна підказка (S008 §4). */
+export type ErrorKind = 'missed' | 'whiff' | 'early' | 'late' | 'rushed' | 'out' | 'net';
+
+export const TIPS: Record<ErrorKind, string> = {
+  early: 'Зарано: дай волану долетіти.',
+  late: 'Запізно: відпускай раніше.',
+  rushed: 'Повертайся на базу одразу після удару.',
+  out: 'Аут: менше сили або ближчий приціл.',
+  net: 'Сітка: бий вище або [high].',
+  missed: 'Рушай раніше; split-step допомагає.',
+  whiff: 'Стань так, щоб волан був збоку від тебе, а не над головою.',
+};
+
+/** Що саме пішло не так. Спершу — чи влучив, потім таймінг, готовність і куди впав. */
+export function errorOf(a: ShotAttempt): ErrorKind | null {
+  if (a.outcome === 'missed' || a.outcome === 'whiff') return a.outcome;
+  if (a.timing === 'early' || a.timing === 'late') return a.timing;
+  if (!a.ready) return 'rushed';
+  if (a.outcome === 'out' || a.outcome === 'net') return a.outcome;
+  return null;
+}
+
+/** Точна підказка — після стількох однакових помилок поспіль. «Пропустити» — після стількох спроб чи секунд. */
+export const TIP_AFTER = 3;
+export const SKIP_AFTER = { attempts: 20, seconds: 180 };
 
 /** Що показ ШІ має зробити на цьому кроці: яку кнопку натиснути, чи стрибати. */
 export interface DemoForce {
   family?: ShotFamily;
   jump?: boolean;
+  slice?: boolean;
+  deceive?: boolean;
 }
 
 export interface LessonStep {
@@ -71,6 +103,13 @@ export interface LessonStep {
   of?: number;
   /** Що рахує лічильник: «Good+», «сила 80%+». */
   goal: string;
+  /** Пауза робота між подачами, с (без — звична). */
+  rest?: number;
+  /**
+   * Розіграші проти AI (урок 11): вдала спроба — виграний розіграш. Коли AI виграв `lose`,
+   * а гравець ще не набрав `need`, рахунок починається знову (програшу немає).
+   */
+  rally?: { lose: number; level: 'easy' };
 }
 
 export type LessonAssists = Pick<PlayerSettings, 'autoTiming' | 'autoReturn' | 'autoSplit'>;
@@ -354,9 +393,65 @@ export const LESSONS: Lesson[] = [
       },
     ],
   },
-  { id: 9, name: 'Slice й обман', group: 'advanced', summary: 'Slice-дроп і затримка контакту.', assists: ADVANCED, steps: [] },
-  { id: 10, name: 'Позиційна гра', group: 'advanced', summary: 'Повертайся на базу — і встигатимеш до кожного волана.', assists: ADVANCED, steps: [] },
-  { id: 11, name: 'Фінал', group: 'advanced', summary: 'Справжній розіграш проти найслабшого AI.', assists: { autoTiming: false, autoReturn: false, autoSplit: false }, steps: [] },
+  {
+    id: 9,
+    name: 'Slice й обман',
+    group: 'advanced',
+    summary: 'Slice-дроп і затримка контакту: суперник читає удар пізніше.',
+    assists: ADVANCED,
+    steps: [
+      {
+        hint: 'Тримай [slice] разом з [soft], коли б\'єш зверху, — slice-дроп: різаний, косо під сітку.',
+        feeds: ['clear-def'],
+        judge: (a) => (a.shot === 'slice-drop' || a.shot === 'reverse-slice') && a.outcome === 'in',
+        demo: { family: 'soft', slice: true },
+        need: 3,
+        goal: 'slice-дроп у корт',
+      },
+      {
+        hint: 'Тримай [deceive] під час удару — контакт затримується, і суперник прочитає удар пізніше. Підходить до [soft] і смешу [power].',
+        feeds: ['clear-def'],
+        judge: (a) => a.deceived && a.outcome === 'in',
+        demo: { family: 'soft', deceive: true },
+        need: 3,
+        goal: 'удар з обманом у корт',
+      },
+    ],
+  },
+  {
+    id: 10,
+    name: 'Позиційна гра',
+    group: 'advanced',
+    summary: 'Повертайся на базу — і встигатимеш до кожного волана.',
+    assists: ADVANCED,
+    steps: [
+      {
+        hint: 'Після кожного удару повертайся на базу: робот подає швидко й куди завгодно. Хто чекає на волан, той б\'є краще.',
+        feeds: ['clear-def', 'clear-att', 'drop-slow', 'drop-fast', 'drive', 'net'],
+        rest: 0.4,
+        judge: (a) => a.outcome === 'in' && a.ready,
+        need: 8,
+        of: 8,
+        goal: 'поспіль у корт без «не встиг»',
+      },
+    ],
+  },
+  {
+    id: 11,
+    name: 'Фінал',
+    group: 'advanced',
+    summary: 'Справжні розіграші проти найслабшого AI: виграй 3, поки він не виграв 5.',
+    assists: ADVANCED,
+    steps: [
+      {
+        hint: 'Тепер справжній розіграш за звичайними правилами. Виграй 3 розіграші, поки AI не виграв 5. Удачі!',
+        feeds: null,
+        rally: { lose: 5, level: 'easy' },
+        need: 3,
+        goal: 'виграні розіграші',
+      },
+    ],
+  },
 ];
 
 /** Урок уже зроблено (є кроки). Решта — «з'явиться згодом». */
@@ -370,6 +465,9 @@ export const lessonsFor = (touch: boolean): Lesson[] => LESSONS.filter((l) => !(
 /** Чи можна показати крок: робот подає чи гравець подає, і крок не вимикає показ. */
 export const hasDemo = (s: LessonStep): boolean => s.feeds !== null && s.demo !== false;
 
+/** Урок — розіграші проти AI (матч), а не подачі робота. */
+export const isRallyLesson = (l: Lesson): boolean => l.steps.some((s) => !!s.rally);
+
 /**
  * Асисти, з якими йде урок. Нова копія: налаштування гравця не чіпаємо (S008-I2).
  * На сенсорі немає кнопки split-step, тож він там завжди автоматичний.
@@ -378,7 +476,8 @@ export function lessonAssists(lesson: Lesson, touch: boolean): LessonAssists {
   return { ...lesson.assists, autoSplit: touch || lesson.assists.autoSplit };
 }
 
-export type RecordResult = 'ignored' | 'counted' | 'step-done' | 'lesson-done';
+/** `reset` — урок розіграшів: AI виграв своє раніше, рахунок знову з нуля. */
+export type RecordResult = 'ignored' | 'counted' | 'reset' | 'step-done' | 'lesson-done';
 
 /**
  * Хід уроку чи практики: кроки, лічильник, статистика.
@@ -397,6 +496,13 @@ export class LessonRun {
   shots = 0;
   /** Скільки спроб пішло на кожен пройдений крок (найкращий результат — найменше). */
   readonly finished: number[] = [];
+  /** Скільки секунд гри на цьому кроці (для «Пропустити»). */
+  elapsed = 0;
+  /** Остання помилка й скільки разів поспіль вона була (для точної підказки). */
+  private lastError: ErrorKind | null = null;
+  private errorRun = 0;
+  /** Розіграші уроку 11: скільки виграв AI у цій спробі. */
+  lost = 0;
 
   constructor(
     readonly lesson: Lesson,
@@ -412,10 +518,31 @@ export class LessonRun {
     return this.recent.filter(Boolean).length;
   }
 
-  /** Записати спробу. `slow` — повільний режим чи демонстрація: не зараховується (S008-I3). */
-  record(ok: boolean, opts: { slow: boolean; inCourt?: boolean }): RecordResult {
+  /** Точна підказка під помилку, що повторилась `TIP_AFTER` разів поспіль; зникає після вдалої спроби. */
+  get tip(): ErrorKind | null {
+    return !this.practice && this.lastError && this.errorRun >= TIP_AFTER ? this.lastError : null;
+  }
+
+  /** «Пропустити»: на кроці вже ~20 спроб чи 3 хвилини (лише в уроці). */
+  get canSkip(): boolean {
+    return !this.practice && !this.done && (this.attempts >= SKIP_AFTER.attempts || this.elapsed >= SKIP_AFTER.seconds);
+  }
+
+  tick(dt: number): void {
+    if (!this.done) this.elapsed += dt;
+  }
+
+  /**
+   * Записати спробу. `slow` — повільний режим чи демонстрація: не зараховується (S008-I3).
+   * `error` — що пішло не так у невдалій спробі (точна підказка).
+   */
+  record(ok: boolean, opts: { slow: boolean; inCourt?: boolean; error?: ErrorKind | null }): RecordResult {
     if (this.done || opts.slow) return 'ignored';
     this.attempts++;
+    const error = ok ? null : opts.error ?? null;
+    this.errorRun = error && error === this.lastError ? this.errorRun + 1 : error ? 1 : 0;
+    this.lastError = error;
+    if (this.step.rally && !ok) this.lost++;
     if (opts.inCourt !== undefined) {
       this.shots++;
       if (opts.inCourt) this.inCourt++;
@@ -428,6 +555,12 @@ export class LessonRun {
     this.recent.push(ok);
     const of = this.step.of;
     if (of && this.recent.length > of) this.recent.shift();
+    if (!this.practice && this.step.rally && this.have < this.step.need && this.lost >= this.step.rally.lose) {
+      // AI виграв своє раніше: нова спроба з 0:0. Спроби й час на кроці лишаються (для «Пропустити»).
+      this.recent = [];
+      this.lost = 0;
+      return 'reset';
+    }
     if (this.practice || this.have < this.step.need) return 'counted';
     this.finished[this.stepIndex] = this.attempts;
     if (this.stepIndex + 1 < this.lesson.steps.length) {
@@ -455,5 +588,7 @@ export class LessonRun {
   private resetCounters(): void {
     this.recent = [];
     this.attempts = this.successes = this.streak = this.bestStreak = this.inCourt = this.shots = 0;
+    this.elapsed = this.errorRun = this.lost = 0;
+    this.lastError = null;
   }
 }
