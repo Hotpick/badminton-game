@@ -1,3 +1,4 @@
+import { demoInput, timingFeed } from './timingLesson';
 import { Container, Graphics } from 'pixi.js';
 import { playShuttleHit } from '../audio/shuttleHit';
 import { GamepadController, MergedController } from '../input/gamepad';
@@ -167,9 +168,28 @@ export class HitDrill implements Mode {
     this.phaseTime = 0;
   }
 
+  timingLesson = false;
+  demo = false;
+  private feedSide = -1;
+
+  get approachSpot() {
+    return (this.phase === 'windup' || this.phase === 'flight') && !this.contact
+      ? timingFeed(this.feedSide).spot : null;
+  }
+
+  get timeLeft(): number | null {
+    if (this.phase !== 'flight' || this.contact || this.whiffed) return null;
+    const ideal = this.world.idealSwingTime(this.world.players[0]);
+    // Відпуск обробиться на наступному такті.
+    return ideal === null ? null : ideal - this.world.time - SIM_DT;
+  }
+
   step(): void {
     this.phaseTime += SIM_DT;
-    const input = this.controller.poll();
+    const player = this.world.players[0];
+    const input = this.demo
+      ? demoInput(player, this.approachSpot ?? player.base, this.timeLeft)
+      : this.controller.poll();
     this.world.step([input, null]);
 
     for (const e of this.world.drainEvents()) {
@@ -179,7 +199,7 @@ export class HitDrill implements Mode {
         this.playerView.strike(this.world.players[0], e.contact, e.shot);
         this.contact = e;
         const t = TIMING_LABEL[e.timing];
-        toast([{ text: shotCaption(e.shot, e.intended) }, { text: `${t.text}${lateTag(e.readiness)}${lowTag(e.shot, e.contact)} · ${Math.round(e.quality * 100)}% · ${Math.round(e.speed * 3.6)} км/год`, cls: lateTag(e.readiness) || lowTag(e.shot, e.contact) ? 'warn' : t.cls }]);
+        toast([{ text: shotCaption(e.shot, e.intended) }, { text: `${t.text}${lateTag(e.readiness)}${lowTag(e.shot, e.contact)} · ${this.timingLesson ? 'якість ' : ''}${Math.round(e.quality * 100)}% · ${Math.round(e.speed * 3.6)} км/год`, cls: lateTag(e.readiness) || lowTag(e.shot, e.contact) ? 'warn' : t.cls }]);
         this.touch?.feedback(e.timing === 'perfect', this.vibration);
         if (this.drill === 'serve') this.setPhase('flight');
       } else if (e.type === 'whiff' && e.side === 1 && !this.contact) {
@@ -191,6 +211,7 @@ export class HitDrill implements Mode {
 
     switch (this.phase) {
       case 'rest':
+        if (this.demo && Math.hypot(player.pos.x - player.base.x, player.pos.y - player.base.y) > 0.05) break;
         if (this.phaseTime >= this.rest && this.feeds !== null) this.prepare();
         break;
       case 'windup':
@@ -227,7 +248,8 @@ export class HitDrill implements Mode {
     this.currentFeed = shots[Math.floor(Math.random() * shots.length)];
     const p = SHOT_PRESETS.find((s) => s.id === this.currentFeed)!;
     const robot = this.world.players[1];
-    robot.pos = { x: rand(-1.2, 1.2), y: -p.fromDepth };
+    if (this.timingLesson) this.feedSide *= -1;
+    robot.pos = { x: this.timingLesson ? timingFeed(this.feedSide).target.x : rand(-1.2, 1.2), y: -p.fromDepth };
     robot.prevPos = { ...robot.pos };
     this.setPhase('windup');
   }
@@ -238,7 +260,7 @@ export class HitDrill implements Mode {
     const robot = this.world.players[1];
     const from = v3(robot.pos.x, robot.pos.y, p.contactZ);
     let sol = null;
-    for (let i = 0; i < 6 && (!sol || sol.error > 0.3); i++) sol = solveShot(from, targetFor(this.currentFeed), p.solve);
+    for (let i = 0; i < 6 && (!sol || sol.error > 0.3); i++) sol = solveShot(from, this.timingLesson ? timingFeed(this.feedSide).target : targetFor(this.currentFeed), p.solve);
     if (!sol) {
       this.setPhase('rest');
       return;

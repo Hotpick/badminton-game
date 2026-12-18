@@ -52,6 +52,7 @@ export class Tutorial implements Mode {
     this.drill.world.assist[0].autoTiming = a.autoTiming;
     this.drill.world.assist[0].autoReturn = a.autoReturn;
     this.drill.autoSplit = a.autoSplit;
+    this.drill.timingLesson = lesson.id === 2;
     this.drill.onResult = (r) => this.onResult(r);
     this.drill.extraOverlay = (g) => this.drawMarkers(g);
     this.device = touch ? 'touch' : navigator.getGamepads?.().some((p) => p) ? 'pad' : 'kb';
@@ -84,6 +85,7 @@ export class Tutorial implements Mode {
 
   /** Новий крок (чи той самий заново): подачі, позначки, чистий корт. */
   private applyStep(): void {
+    this.drill.demo = false;
     this.drill.feeds = this.run.done ? null : this.run.step.feeds;
     this.marker = 0;
     this.toBase = false;
@@ -94,6 +96,20 @@ export class Tutorial implements Mode {
 
   step(): void {
     this.drill.step();
+    const cue = this.hud.querySelector('.cue');
+    if (cue) {
+      const left = this.drill.timeLeft;
+      const swing = this.drill.world.players[0].swing;
+      const spot = this.drill.approachSpot;
+      const pos = this.drill.world.players[0].pos;
+      const moving = spot && Math.hypot(pos.x - spot.x, pos.y - spot.y) > 0.2;
+      const action = moving ? 'Біжи до кільця' : left === null ? (spot ? 'Зупинись' : 'На базу') : left > 1 ? 'Приготуйся' :
+        left <= 0.035 ? 'Відпусти!' : !swing ? 'Затисни' : 'Тримай';
+      const msg = left === null && swing?.contacted ? 'Удар' :
+        action + (left === null ? '' : ' · ' + Math.max(0, left).toFixed(2) + ' с');
+      const label = swing ? msg + ' · сила ' + Math.round(swing.power * 100) + '%' : msg;
+      if (cue.textContent !== label) cue.textContent = label;
+    }
     if (this.device !== 'touch' && navigator.getGamepads?.().some((p) => p && (p.buttons.some((b) => b.pressed) || p.axes.some((x) => Math.abs(x) > 0.5)))) this.setDevice('pad');
     this.stepMarkers();
   }
@@ -117,6 +133,11 @@ export class Tutorial implements Mode {
 
   private onResult(r: FeedResult): void {
     const c = r.contact;
+    if (this.drill.demo) {
+      this.drill.demo = false;
+      this.renderHud();
+      return;
+    }
     const ok = this.run.judge({ outcome: r.outcome, timing: c && c.timing !== 'none' ? c.timing : null, power: c?.power ?? null, split: r.split });
     this.count(ok, r.outcome === 'in');
   }
@@ -154,6 +175,11 @@ export class Tutorial implements Mode {
   }
 
   private drawMarkers(g: Graphics): void {
+    if (this.drill.timingLesson && !this.run.done) {
+      const target = this.drill.approachSpot ?? this.drill.world.players[0].base;
+      groundCircle(g, target.x, target.y, 0.25, 16).stroke({ color: COLORS.predict, width: 1, pixelLine: true });
+      groundCircle(g, target.x, target.y, 0.06, 8).fill(COLORS.predict);
+    }
     const markers = this.run.done ? undefined : this.run.step.markers;
     if (!markers) return;
     const me = this.drill.world.players[0];
@@ -194,7 +220,19 @@ export class Tutorial implements Mode {
     this.hud.innerHTML = `
       <div class="t">${this.title}${where ? ` <span class="sub">· ${where}</span>` : ''}</div>
       <div class="h">${this.hint()}</div>
-      <div class="c">${this.counter()}</div>`;
+      <div class="c">${this.drill.demo ? 'Показ ШІ · без заліку' : this.counter()}</div>`;
+    if (this.drill.timingLesson && !r.done) {
+      const last = this.drill.last?.contact;
+      this.hud.insertAdjacentHTML('beforeend', `
+        <div class="cue"></div>
+        <button type="button">${this.drill.demo ? 'Пропустити показ' : '▶ ШІ · удар на 100%'}</button>
+        ${last ? `Сила ${Math.round(last.power * 100)}% · якість ${Math.round(last.quality * 100)}%` : ''}`);
+      this.hud.querySelector('button')!.onclick = () => {
+        this.drill.demo = !this.drill.demo;
+        this.drill.restart();
+        this.renderHud();
+      };
+    }
   }
 
   // ---------- Керування й панель ----------
@@ -236,6 +274,7 @@ export class Tutorial implements Mode {
       <p>${r.lesson.summary}</p>
       <h2>Кроки</h2>
       <ul class="keys">${steps}</ul>
+      ${this.drill.timingLesson ? '<p>Сила залежить від часу утримання. Повний заряд зберігається. Для 100% якості потрібні точний момент, рівновага й зручна позиція. У матчі спершу зупинись так, щоб волан опускався приблизно за 40 см перед тобою, з боку сітки, потім заряджай удар.</p>' : ''}
       <h2>Асисти уроку</h2>
       <dl class="stats">
         <dt>Асист таймінгу</dt><dd>${on(a.autoTiming)}</dd>

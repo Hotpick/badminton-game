@@ -222,3 +222,5 @@ dl.stats dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; 
   0% { box-shadow: 0 0 0 4px #ffd65a, 0 0 18px 6px #ffd65a; background: rgba(255, 214, 90, .55); }
   100% { box-shadow: 0 0 0 18px transparent, 0 0 0 0 transparent; }
 }
+#lesson .cue { color: var(--accent); font-variant-numeric: tabular-nums; margin: 4px 0; min-height: 1.2em; }
+#lesson button { pointer-events: auto; cursor: pointer; font: inherit; background: #254452; color: white; border: 1px solid var(--accent); border-radius: 4px; padding: 4px 7px; }
