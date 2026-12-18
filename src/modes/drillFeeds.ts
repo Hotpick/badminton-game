@@ -10,6 +10,8 @@ export const FEED_MOTION = {
   'drop-slow': ['drop', 'soft'], 'drop-fast': ['drop-fast', 'soft'],
   smash: ['smash', 'power'], 'smash-jump': ['smash-jump', 'power'],
   drive: ['drive', 'flat'], net: ['net-shot', 'soft'], lift: ['lift', 'high'],
+  // Подачі робота (прийом подачі в навчанні): летять у діагональне поле гравця.
+  'serve-high': ['serve-high', 'high'], 'serve-short': ['serve-short', 'soft'],
 } satisfies Record<string, [ShotType, ShotFamily]>;
 
 export type Feed = keyof typeof FEED_MOTION;

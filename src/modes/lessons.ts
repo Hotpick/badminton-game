@@ -5,6 +5,9 @@
 import type { PlayerSettings } from '../ui/settings';
 import type { TimingGrade } from '../sim/shots';
 import type { SplitGrade } from '../sim/player';
+import type { ShotFamily } from '../input/types';
+import { COURT } from '../sim/constants';
+import { type Box, inBox, serviceBox } from '../sim/rules';
 import type { Feed } from './drillFeeds';
 
 /** Кнопка в тексті підказки: `[high]` → J / A / «Високий» залежно від пристрою. */
@@ -34,15 +37,21 @@ export interface ShotAttempt {
   timing: TimingGrade | null;
   power: number | null;
   split: SplitGrade;
+  /** Кнопка, якою бив гравець; null — не влучив по волану. */
+  family: ShotFamily | null;
+  /** Де впав волан. */
+  landing: { x: number; y: number } | null;
 }
 
 export interface LessonStep {
   /** Підказка; кнопки — як `[high]`. */
   hint: string;
-  /** Що подає робот; null — не подає (урок руху). */
-  feeds: Feed[] | null;
+  /** Що подає робот; null — не подає (урок руху); 'serve' — подає сам гравець. */
+  feeds: Feed[] | 'serve' | null;
   /** Позначки на підлозі, до яких треба добігти й повернутися на базу (урок руху). */
   markers?: { x: number; y: number }[];
+  /** Зона на підлозі суперника, куди треба влучити (підсвічується). */
+  zone?: Box;
   /** Вдала спроба з подачею. Для кроку з позначками вдала — кожна позначка й повернення. */
   judge?: (a: ShotAttempt) => boolean;
   /** Скільки вдалих треба; `of` — серед скількох останніх спроб (без `of` — усього). */
@@ -66,6 +75,24 @@ export interface Lesson {
 }
 
 const GOOD: TimingGrade[] = ['perfect', 'good'];
+
+/** Удар потрібною кнопкою впав у корт. */
+const familyIn = (f: ShotFamily) => (a: ShotAttempt) => a.family === f && a.outcome === 'in';
+/** Удар впав у корт і в зону. */
+const landedIn = (z: Box) => (a: ShotAttempt) => a.outcome === 'in' && !!a.landing && inBox(z, a.landing.x, a.landing.y);
+/** Подача потрібною кнопкою впала в діагональне поле (не сітка). */
+const serveIn = (f: ShotFamily) => (a: ShotAttempt) => a.family === f && a.outcome !== 'net' && !!a.landing && inBox(RECEIVE_BOX, a.landing.x, a.landing.y);
+
+/** Зони уроку прицілу на половині суперника. Гравець дивиться в −y, тож його «ліво» — це −x. */
+const W = COURT.singlesHalfWidth;
+const L = COURT.halfLength;
+export const AIM_ZONES = {
+  leftDeep: { xMin: -W, xMax: -0.6, yMin: -L, yMax: -(L - 2) },
+  rightDeep: { xMin: 0.6, xMax: W, yMin: -L, yMax: -(L - 2) },
+  short: { xMin: -W, xMax: W, yMin: -(COURT.shortServiceLine + 0.8), yMax: 0 },
+} satisfies Record<string, Box>;
+/** Гравець подає з правого поля — волан має впасти в праве поле суперника, навскіс. */
+const RECEIVE_BOX = serviceBox(-1, true);
 
 // Авто-повернення в навчанні вимкнене завжди: повертатися на базу гравець вчиться сам.
 const BASICS: LessonAssists = { autoTiming: false, autoReturn: false, autoSplit: true };
@@ -120,9 +147,108 @@ export const LESSONS: Lesson[] = [
       },
     ],
   },
-  { id: 3, name: 'Родини ударів', group: 'basics', summary: 'Чотири кнопки — чотири родини; висота волана обирає сам удар.', assists: BASICS, steps: [] },
-  { id: 4, name: 'Приціл', group: 'basics', summary: 'Напрямок у момент удару — убік, глибше чи коротше.', assists: BASICS, steps: [] },
-  { id: 5, name: 'Подача й прийом', group: 'basics', summary: 'Висока й коротка подача в правильне поле; прийом подачі.', assists: BASICS, steps: [] },
+  {
+    id: 3,
+    name: 'Родини ударів',
+    group: 'basics',
+    summary: 'Чотири кнопки — чотири родини; висота волана обирає сам удар.',
+    assists: BASICS,
+    steps: [
+      {
+        hint: 'Кнопка обирає родину, а висота волана — сам удар. Волан високо: [high] — кліар, далеко й високо до задньої лінії.',
+        feeds: ['clear-def'],
+        judge: familyIn('high'),
+        need: 3,
+        goal: 'Високий у корт',
+      },
+      {
+        hint: '[soft] над головою — дроп: коротко, одразу за сітку.',
+        feeds: ['clear-def'],
+        judge: familyIn('soft'),
+        need: 3,
+        goal: "М'який у корт",
+      },
+      {
+        hint: '[power] над головою — смеш: швидко вниз. Що довше тримаєш, то сильніше.',
+        feeds: ['clear-def'],
+        judge: familyIn('power'),
+        need: 3,
+        goal: 'Сильний у корт',
+      },
+      {
+        hint: 'Волан летить пласко, на рівні плеча. [flat] — драйв: пласко й швидко у відповідь.',
+        feeds: ['drive'],
+        judge: familyIn('flat'),
+        need: 3,
+        goal: 'Плаский у корт',
+      },
+    ],
+  },
+  {
+    id: 4,
+    name: 'Приціл',
+    group: 'basics',
+    summary: 'Напрямок у момент удару — убік, глибше чи коротше.',
+    assists: BASICS,
+    steps: [
+      {
+        hint: 'Приціл — це [move] у момент удару. Ціль — лівий задній кут: тримай вліво й бий [high].',
+        feeds: ['clear-def'],
+        zone: AIM_ZONES.leftDeep,
+        judge: landedIn(AIM_ZONES.leftDeep),
+        need: 2,
+        goal: 'у зону',
+      },
+      {
+        hint: 'Тепер правий задній кут: тримай [move] вправо в момент удару [high].',
+        feeds: ['clear-def'],
+        zone: AIM_ZONES.rightDeep,
+        judge: landedIn(AIM_ZONES.rightDeep),
+        need: 2,
+        goal: 'у зону',
+      },
+      {
+        hint: 'Коротко, біля сітки: [soft] над головою кладе дроп у передню зону.',
+        feeds: ['clear-def'],
+        zone: AIM_ZONES.short,
+        judge: landedIn(AIM_ZONES.short),
+        need: 2,
+        goal: 'у зону',
+      },
+    ],
+  },
+  {
+    id: 5,
+    name: 'Подача й прийом',
+    group: 'basics',
+    summary: 'Висока й коротка подача в правильне поле; прийом подачі.',
+    assists: BASICS,
+    steps: [
+      {
+        hint: 'Подача — знизу й навскіс, у підсвічене поле. Затисни й відпусти [high] — висока подача до задньої лінії.',
+        feeds: 'serve',
+        zone: RECEIVE_BOX,
+        judge: serveIn('high'),
+        need: 3,
+        goal: 'висока в поле',
+      },
+      {
+        hint: '[soft] — коротка подача: ледь над сіткою, одразу за лінію короткої подачі.',
+        feeds: 'serve',
+        zone: RECEIVE_BOX,
+        judge: serveIn('soft'),
+        need: 3,
+        goal: 'коротка в поле',
+      },
+      {
+        hint: 'Прийом: подає робот, ти стоїш у своєму полі. Відбий будь-яким ударом у корт.',
+        feeds: ['serve-high', 'serve-short'],
+        judge: (a) => a.outcome === 'in',
+        need: 3,
+        goal: 'прийом у корт',
+      },
+    ],
+  },
   { id: 6, name: 'Split-step', group: 'advanced', summary: 'Стрибок у момент удару суперника — і перший крок швидший.', assists: ADVANCED, steps: [] },
   { id: 7, name: 'Досяжність', group: 'advanced', summary: 'Випад до далекого волана і jump smash.', assists: ADVANCED, steps: [] },
   { id: 8, name: 'Захист', group: 'advanced', summary: 'Під смешем: блок, контрдрайв, лифт.', assists: ADVANCED, steps: [] },

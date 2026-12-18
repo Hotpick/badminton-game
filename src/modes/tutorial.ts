@@ -1,5 +1,5 @@
 import type { Graphics } from 'pixi.js';
-import { COLORS, groundCircle } from '../render/view';
+import { COLORS, groundCircle, groundQuad } from '../render/view';
 import { toast } from '../ui/toast';
 import { type TutorialProgress, markLesson, saveProgress } from '../ui/tutorialProgress';
 import { HitDrill, type FeedResult } from './hitDrill';
@@ -138,7 +138,14 @@ export class Tutorial implements Mode {
       this.renderHud();
       return;
     }
-    const ok = this.run.judge({ outcome: r.outcome, timing: c && c.timing !== 'none' ? c.timing : null, power: c?.power ?? null, split: r.split });
+    const ok = this.run.judge({
+      outcome: r.outcome,
+      timing: c && c.timing !== 'none' ? c.timing : null,
+      power: c?.power ?? null,
+      split: r.split,
+      family: c?.family ?? null,
+      landing: r.landing,
+    });
     this.count(ok, r.outcome === 'in');
   }
 
@@ -179,6 +186,11 @@ export class Tutorial implements Mode {
       const target = this.drill.approachSpot ?? this.drill.world.players[0].base;
       groundCircle(g, target.x, target.y, 0.25, 16).stroke({ color: COLORS.predict, width: 1, pixelLine: true });
       groundCircle(g, target.x, target.y, 0.06, 8).fill(COLORS.predict);
+    }
+    const zone = this.run.done ? undefined : this.run.step.zone;
+    if (zone) {
+      groundQuad(g, zone.xMin, zone.yMin, zone.xMax, zone.yMax).fill({ color: COLORS.predict, alpha: 0.3 });
+      groundQuad(g, zone.xMin, zone.yMin, zone.xMax, zone.yMax).stroke({ color: COLORS.predict, width: 1, alpha: 0.8, pixelLine: true });
     }
     const markers = this.run.done ? undefined : this.run.step.markers;
     if (!markers) return;

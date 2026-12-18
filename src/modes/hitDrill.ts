@@ -14,6 +14,7 @@ import { ShuttleView } from '../render/shuttleView';
 import { previewInterception } from '../render/interception';
 import { COLORS, groundCircle, toScreen } from '../render/view';
 import { COURT, SIM_DT } from '../sim/constants';
+import { serveSpot } from '../sim/rules';
 import { PLAYER, SplitGrade, gradeSplit, requestSplit } from '../sim/player';
 import { SHOT_NAMES, TimingGrade, lateTag, lowTag, shotCaption, strokeFor } from '../sim/shots';
 import { newSwing } from '../sim/swing';
@@ -47,6 +48,8 @@ export interface FeedResult {
   outcome: Outcome;
   split: SplitGrade;
   contact: ContactEvent | null;
+  /** Де впав волан. */
+  landing: { x: number; y: number };
 }
 
 const WINDUP = 0.55;
@@ -55,8 +58,13 @@ function rand(a: number, b: number): number {
   return a + Math.random() * (b - a);
 }
 
+/** Подача робота: у діагональне поле гравця (робот подає з правого поля). */
+const isServeFeed = (f: Feed | 'serve'): boolean => f.startsWith('serve-');
+
 function targetFor(shotId: string): { x: number; y: number } {
   const p = SHOT_PRESETS.find((s) => s.id === shotId)!;
+  if (shotId === 'serve-short') return { x: rand(0.4, 1.6), y: COURT.shortServiceLine + rand(0.1, 0.4) };
+  if (shotId === 'serve-high') return { x: rand(0.5, 1.8), y: COURT.halfLength - rand(0.3, 0.8) };
   const w = COURT.singlesHalfWidth - 0.35;
   const side = Math.random() < 0.5 ? -1 : 1;
   const depth = Math.min(COURT.halfLength - 0.2, Math.max(0.5, p.targetDepth + rand(-0.4, 0.3)));
@@ -116,10 +124,15 @@ export class HitDrill implements Mode {
   private landingMark: { x: number; y: number; color: number } | null = null;
 
   /**
-   * Подачі замість вправи (`drill`): навчання задає свої. null — робот не подає (урок руху).
-   * undefined — як у вправі.
+   * Подачі замість вправи (`drill`): навчання задає свої. null — робот не подає (урок руху),
+   * 'serve' — подає гравець, undefined — як у вправі.
    */
-  feeds: Feed[] | null | undefined = undefined;
+  feeds: Feed[] | 'serve' | null | undefined = undefined;
+
+  /** Подає гравець (вправа «Подача» чи крок уроку). */
+  private get serving(): boolean {
+    return this.feeds === 'serve' || (this.feeds === undefined && this.drill === 'serve');
+  }
   /** Після кожної подачі: що вийшло (навчання рахує спроби). */
   onResult: (r: FeedResult) => void = () => {};
   /** Додаткова розмітка на підлозі (позначки уроку). */
@@ -201,7 +214,7 @@ export class HitDrill implements Mode {
         const t = TIMING_LABEL[e.timing];
         toast([{ text: shotCaption(e.shot, e.intended) }, { text: `${t.text}${lateTag(e.readiness)}${lowTag(e.shot, e.contact)} · ${this.timingLesson ? 'якість ' : ''}${Math.round(e.quality * 100)}% · ${Math.round(e.speed * 3.6)} км/год`, cls: lateTag(e.readiness) || lowTag(e.shot, e.contact) ? 'warn' : t.cls }]);
         this.touch?.feedback(e.timing === 'perfect', this.vibration);
-        if (this.drill === 'serve') this.setPhase('flight');
+        if (this.serving) this.setPhase('flight');
       } else if (e.type === 'whiff' && e.side === 1 && !this.contact) {
         this.whiffed = true;
       } else if (e.type === 'land' && this.phase === 'flight') {
@@ -231,7 +244,7 @@ export class HitDrill implements Mode {
     this.whiffed = false;
     this.landingMark = null;
     this.autoSplitDone = false;
-    if (this.drill === 'serve') {
+    if (this.serving) {
       // Гравець подає з правого поля подачі (парний рахунок).
       const me = this.world.players[0];
       me.pos = { x: 0.5, y: COURT.shortServiceLine + 0.6 };
@@ -244,12 +257,20 @@ export class HitDrill implements Mode {
       return;
     }
     if (this.feeds === null) return;
-    const shots = this.feeds ?? DRILLS[this.drill].shots;
+    const shots = (this.feeds as Feed[] | undefined) ?? DRILLS[this.drill].shots;
     this.currentFeed = shots[Math.floor(Math.random() * shots.length)];
     const p = SHOT_PRESETS.find((s) => s.id === this.currentFeed)!;
     const robot = this.world.players[1];
     if (this.timingLesson) this.feedSide *= -1;
     robot.pos = { x: this.timingLesson ? timingFeed(this.feedSide).target.x : rand(-1.2, 1.2), y: -p.fromDepth };
+    if (isServeFeed(this.currentFeed)) {
+      // Подача робота: обидва стають на свої місця, як у матчі при парному рахунку.
+      robot.pos = serveSpot(-1, true, false);
+      const me = this.world.players[0];
+      me.pos = serveSpot(1, true, true);
+      me.prevPos = { ...me.pos };
+      me.vel = { x: 0, y: 0 };
+    }
     robot.prevPos = { ...robot.pos };
     this.setPhase('windup');
   }
@@ -272,8 +293,8 @@ export class HitDrill implements Mode {
   }
 
   private finish(outcome: Outcome, pos: { x: number; y: number }): void {
-    const split = this.drill === 'serve' ? 'none' : gradeSplit(this.world.players[0].lastSplitLand, this.hitTime);
-    this.last = { feed: this.currentFeed, outcome, split, contact: this.contact };
+    const split = this.serving ? 'none' : gradeSplit(this.world.players[0].lastSplitLand, this.hitTime);
+    this.last = { feed: this.currentFeed, outcome, split, contact: this.contact, landing: { x: pos.x, y: pos.y } };
     const t = this.totals;
     t.feeds++;
     if (this.contact) {
@@ -347,7 +368,7 @@ export class HitDrill implements Mode {
     g.rect(Math.round(base.x) - 1, Math.round(base.y), 3, 1).fill({ color: 0xffffff, alpha: 0.35 });
     g.rect(Math.round(base.x), Math.round(base.y) - 1, 1, 3).fill({ color: 0xffffff, alpha: 0.35 });
 
-    if (this.phase === 'windup' && this.drill !== 'serve') {
+    if (this.phase === 'windup' && !this.serving) {
       const r = this.world.players[1];
       const f = toScreen(r.pos.x, r.pos.y, 2.2);
       const w = Math.round((this.phaseTime / WINDUP) * 12);

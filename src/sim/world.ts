@@ -1,4 +1,4 @@
-import { PlayerInput, emptyInput } from '../input/types';
+import { PlayerInput, type ShotFamily, emptyInput } from '../input/types';
 import { SIM_DT, inSinglesCourt } from './constants';
 import { Assist, PLAYER, PlayerState, ReachState, Side, bodySnapshot, createPlayer, defaultBase, inReach, readiness, requestSplit, startLunge, startShotRecovery, stepPlayer } from './player';
 import type { Box } from './rules';
@@ -50,6 +50,8 @@ export interface ContactEvent {
   type: 'contact';
   side: Side;
   shot: ShotType;
+  /** Кнопка, якою били (родина удару). Лише для відображення й навчання. */
+  family: ShotFamily;
   plan: ShotPlan;
   quality: number;
   timing: TimingGrade | 'none';
@@ -521,6 +523,7 @@ export class World {
       type: 'contact',
       side: p.side,
       shot,
+      family: sw.family,
       plan,
       quality,
       timing: tg.grade,

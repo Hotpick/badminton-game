@@ -327,7 +327,10 @@ Only Medium and Hard use jump smash, slice and deception (Hard does so 15–30% 
   physics. Each lesson sets its own assists while it runs (auto-return is always off) and never touches the saved settings. Attempts in
   slow motion (T) do not count. Progress is saved in localStorage (`badminton.tutorial.v1`). The first launch
   asks «Вперше граєш?». Ready lessons so far: 1 Movement (4 floor markers, back to the base after each),
-  2 Swing and timing (3 hits at 80%+ power, then Good+ timing on 5 of the last 8).
+  2 Swing and timing (3 hits at 80%+ power, then Good+ timing on 5 of the last 8), 3 Shot families
+  (3 in-court shots per button; judged by `ContactEvent.family`), 4 Aim (2 landings in each of three
+  floor zones: left deep, right deep, short), 5 Serve and receive (3 high and 3 short serves diagonally
+  into the receiving box, then return 3 robot serves). After lesson 5 the menu offers an easy match once.
 - **Training** (`src/modes/hitDrill.ts`): a robot feeds and you return. Drills: mixed, rear, front,
   defence, serve (switch with F). The assist toggles and the reach-zone view are there too.
   This is the only place where split-step timing is graded.

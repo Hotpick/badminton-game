@@ -17,7 +17,7 @@ export type MenuChoice =
 export { connectedPads };
 
 /** Екрани меню. Головний — лише вибір, куди йти; параметри — на екрані конкретного режиму. */
-type Screen = 'main' | 'vs-ai' | 'two-p' | 'practice' | 'ai-vs-ai' | 'settings' | 'first-run' | 'tutorial' | 'lesson' | 'lesson-done' | 'reset';
+type Screen = 'main' | 'vs-ai' | 'two-p' | 'practice' | 'ai-vs-ai' | 'settings' | 'first-run' | 'tutorial' | 'lesson' | 'lesson-done' | 'ready' | 'reset';
 
 type Item =
   /** Підзаголовок групи — не вибирається. */
@@ -41,6 +41,7 @@ const TITLES: Record<Screen, string> = {
   tutorial: 'Навчання',
   lesson: 'Урок',
   'lesson-done': 'Урок пройдено',
+  ready: 'Можна грати',
   reset: 'Скинути прогрес?',
 };
 
@@ -235,6 +236,8 @@ export class Menu {
         return this.lessonItems();
       case 'lesson-done':
         return this.lessonDoneItems();
+      case 'ready':
+        return this.readyItems();
       case 'reset':
         return [
           { kind: 'action', label: 'Так, скинути', hint: 'Усі уроки знову стануть непройденими', act: () => { resetProgress(this.progress); saveProgress(this.progress); this.back(); } },
@@ -324,6 +327,19 @@ export class Menu {
     ];
   }
 
+  /** Після основ (S008 §2.8): пропозиція першого матчу — один раз. */
+  private readyItems(): Item[] {
+    const next = this.nextLesson();
+    return [
+      { kind: 'head', label: 'Ти знаєш достатньо, щоб грати' },
+      { kind: 'action', label: 'Матч проти AI (легкий)', primary: true, focus: true, hint: 'Три гейми до 15 проти найслабшого суперника', act: () => this.pick({ kind: 'match-ai', system: SCORING['3x15'], level: 'easy' }) },
+      next && next.group === 'advanced'
+        ? { kind: 'action', label: `Далі: просунуті уроки (${next.id}. ${next.name})`, disabled: !isReady(next), hint: isReady(next) ? next.summary : "З'явиться згодом", act: () => this.pick({ kind: 'lesson', lesson: next.id, practice: false }) }
+        : { kind: 'action', label: 'Далі: просунуті уроки', disabled: true, hint: 'Спершу дороби основи', act: () => {} },
+      { kind: 'action', label: 'До списку уроків', act: () => this.openAt('tutorial', [{ screen: 'main', index: 0 }]) },
+    ];
+  }
+
   /** Відкрити меню на екрані `screen`; `stack` — куди веде «Назад». */
   private openAt(screen: Screen, stack: { screen: Screen; index: number }[], resumable = this.resumable): void {
     this.open = true;
@@ -350,6 +366,14 @@ export class Menu {
   /** Урок щойно пройдено: що далі. */
   showLessonDone(id: number): void {
     this.lessonId = id;
+    const basics = LESSONS.filter((l) => l.group === 'basics');
+    // Останній урок основ уперше — один раз запропонувати матч (S008 §2.8).
+    if (id === basics[basics.length - 1].id && !this.progress.matchOffered) {
+      this.progress.matchOffered = true;
+      saveProgress(this.progress);
+      this.openAt('ready', [{ screen: 'main', index: 0 }, { screen: 'tutorial', index: 0 }], false);
+      return;
+    }
     this.openAt('lesson-done', [{ screen: 'main', index: 0 }, { screen: 'tutorial', index: 0 }], false);
   }
 
