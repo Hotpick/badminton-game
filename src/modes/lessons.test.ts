@@ -4,7 +4,7 @@ import { inSinglesCourt } from '../sim/constants';
 import type { PlayerSettings } from '../ui/settings';
 import { emptyProgress, lessonProgress, loadProgress, markLesson, nextLessonId, resetProgress, saveProgress } from '../ui/tutorialProgress';
 import { FEED_MOTION } from './drillFeeds';
-import { AIM_ZONES, LESSONS, LessonRun, SKIP_AFTER, type ShotAttempt, errorOf, hasDemo, isRallyLesson, isReady, lessonAssists, lessonById, lessonsFor, withButtons } from './lessons';
+import { AIM_ZONES, LESSONS, LessonRun, SKIP_AFTER, type ShotAttempt, errorOf, hasDemo, hintFor, isRallyLesson, tipText, touchCues, isReady, lessonAssists, lessonById, lessonsFor, withButtons } from './lessons';
 import { AI_LEVELS, AiPlayer } from '../ai/aiPlayer';
 import { World } from '../sim/world';
 import { v3 } from '../sim/vec3';
@@ -314,6 +314,27 @@ describe('S008 lessons', () => {
     const practice = new LessonRun(lessonById(3)!, true);
     practice.tick(SKIP_AFTER.seconds);
     expect(practice.canSkip).toBe(false);
+  });
+
+  it('touch: every lesson shown there asks only for gestures the screen has', () => {
+    const onScreen = new Set(['move', 'high', 'soft', 'power', 'flat', 'jump']);
+    expect(LESSONS.filter((l) => l.noTouch).map((l) => l.id)).toEqual([6, 9]);
+    for (const l of lessonsFor(true)) for (const s of l.steps) {
+      const used = [...hintFor(s, 'touch').matchAll(/\[(\w+)\]/g)].map((m) => m[1]);
+      expect(used.filter((b) => !onScreen.has(b)), `${l.name}: ${s.goal}`).toEqual([]);
+    }
+    expect(withButtons(tipText('missed', 'touch'), 'touch')).not.toMatch(/split/i);
+    expect(tipText('missed', 'kb')).toMatch(/split/);
+  });
+
+  it('touch: the step lights its own buttons, and the stick when it is about moving or aiming', () => {
+    const [move] = lessonById(1)!.steps;
+    expect(hintFor(move, 'touch')).toMatch(/лівої половини/);
+    expect(hintFor(move, 'kb')).toBe(move.hint);
+    expect(touchCues(move)).toEqual({ acts: [], stick: true });
+    expect(touchCues(lessonById(4)!.steps[0])).toEqual({ acts: ['high'], stick: true });
+    expect(touchCues(lessonById(7)!.steps[1])).toEqual({ acts: ['power', 'explosive'], stick: false });
+    expect(touchCues(lessonById(8)!.steps[1])).toEqual({ acts: ['flat'], stick: false });
   });
 
   it('auto-return is off in every lesson: going back to the base is part of the lesson', () => {

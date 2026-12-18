@@ -64,6 +64,23 @@ export const TIPS: Record<ErrorKind, string> = {
   whiff: 'Стань так, щоб волан був збоку від тебе, а не над головою.',
 };
 
+/** На сенсорі split-step автоматичний — порада про рух інша. */
+const TOUCH_TIPS: Partial<Record<ErrorKind, string>> = {
+  missed: 'Рушай раніше: тягни джойстик, щойно робот б\'є по волану.',
+};
+
+export const tipText = (e: ErrorKind, device: Device): string => (device === 'touch' && TOUCH_TIPS[e]) || TIPS[e];
+
+/** Підказка кроку для пристрою (кнопки ще не підставлено). */
+export const hintFor = (s: LessonStep, device: Device): string => (device === 'touch' && s.touchHint) || s.hint;
+
+/** Екранні кнопки кроку (сенсор): що підсвітити і чи кроку потрібен джойстик. */
+export function touchCues(s: LessonStep): { acts: ('high' | 'soft' | 'power' | 'flat' | 'explosive')[]; stick: boolean } {
+  const used = new Set([...hintFor(s, 'touch').matchAll(/\[(\w+)\]/g)].map((m) => m[1]));
+  const acts = (['high', 'soft', 'power', 'flat'] as const).filter((f) => used.has(f));
+  return { acts: used.has('jump') ? [...acts, 'explosive'] : [...acts], stick: used.has('move') || !!s.markers };
+}
+
 /** Що саме пішло не так. Спершу — чи влучив, потім таймінг, готовність і куди впав. */
 export function errorOf(a: ShotAttempt): ErrorKind | null {
   if (a.outcome === 'missed' || a.outcome === 'whiff') return a.outcome;
@@ -88,6 +105,8 @@ export interface DemoForce {
 export interface LessonStep {
   /** Підказка; кнопки — як `[high]`. */
   hint: string;
+  /** Підказка для сенсора, де жест інший, ніж кнопка (джойстик, приціл двома пальцями). */
+  touchHint?: string;
   /** Що подає робот; null — не подає (урок руху); 'serve' — подає сам гравець. */
   feeds: Feed[] | 'serve' | null;
   /** Позначки на підлозі, до яких треба добігти й повернутися на базу (урок руху). */
@@ -125,7 +144,7 @@ export interface Lesson {
   steps: LessonStep[];
   /** Показ ШІ сам перед першою спробою кожного кроку (уроки 6–8). */
   autoDemo?: boolean;
-  /** Урок не має сенсу на сенсорі (split-step там завжди автоматичний) — ховаємо. */
+  /** Урок не має сенсу на сенсорі (немає кнопок split-step, slice, обману) — ховаємо. */
   noTouch?: boolean;
 }
 
@@ -171,6 +190,7 @@ export const LESSONS: Lesson[] = [
     steps: [
       {
         hint: '[move] — бігти. Добіжи до світлої позначки, потім повернись у кільце бази.',
+        touchHint: 'Торкнись лівої половини екрана й тягни палець — під ним з\'явиться джойстик. Добіжи до світлої позначки, потім повернись у кільце бази.',
         feeds: null,
         markers: MOVE_MARKERS,
         need: 4,
@@ -252,6 +272,7 @@ export const LESSONS: Lesson[] = [
     steps: [
       {
         hint: 'Приціл — це [move] у момент удару. Ціль — лівий задній кут: тримай вліво й бий [high].',
+        touchHint: 'Приціл — це [move] у момент удару: лівий палець тягне вліво, правий відпускає [high]. Ціль — лівий задній кут.',
         feeds: ['clear-def'],
         zone: AIM_ZONES.leftDeep,
         judge: landedIn(AIM_ZONES.leftDeep),
@@ -261,6 +282,7 @@ export const LESSONS: Lesson[] = [
       },
       {
         hint: 'Тепер правий задній кут: тримай [move] вправо в момент удару [high].',
+        touchHint: 'Тепер правий задній кут: тягни [move] вправо й не відпускай, поки правий палець відпускає [high].',
         feeds: ['clear-def'],
         zone: AIM_ZONES.rightDeep,
         judge: landedIn(AIM_ZONES.rightDeep),
@@ -399,6 +421,8 @@ export const LESSONS: Lesson[] = [
     group: 'advanced',
     summary: 'Slice-дроп і затримка контакту: суперник читає удар пізніше.',
     assists: ADVANCED,
+    // Кнопок slice й обману на сенсорі немає.
+    noTouch: true,
     steps: [
       {
         hint: 'Тримай [slice] разом з [soft], коли б\'єш зверху, — slice-дроп: різаний, косо під сітку.',

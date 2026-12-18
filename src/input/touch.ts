@@ -44,6 +44,8 @@ class TouchPad {
   private readonly held = new Map<Action, number>();
   private readonly heldSince = new Map<Action, number>();
   private readonly pressed = new Set<Action>();
+  /** Джойстик зараз веде показ ШІ, а не палець. */
+  private demoStick = false;
 
   constructor() {
     this.el = document.createElement('div');
@@ -107,6 +109,9 @@ class TouchPad {
 
   private stickDown(e: PointerEvent): void {
     if (this.stick) return;
+    this.demoStick = false;
+    this.base.classList.remove('demo');
+    this.zone.classList.remove('guide');
     e.preventDefault();
     capture(this.zone, e.pointerId);
     const r = this.zone.getBoundingClientRect();
@@ -168,6 +173,28 @@ class TouchPad {
     b.classList.remove('hit', 'perfect');
     void b.offsetWidth; // перезапуск CSS-анімації
     b.classList.add(perfect ? 'perfect' : 'hit');
+  }
+
+  /**
+   * Підказки навчання (S008 §2.9): `cue` — кнопки кроку пульсують, `stick` — «тягни тут» у зоні джойстика;
+   * `demo` — що «тримає» показ ШІ і куди веде джойстик. Порожнє — прибрати все.
+   */
+  guide(cue: readonly Action[], stick: boolean, demo: { acts: readonly Action[]; move: { x: number; y: number } } | null): void {
+    for (const [a, b] of this.buttons) {
+      b.classList.toggle('guide', cue.includes(a) && !demo);
+      b.classList.toggle('demo', !!demo?.acts.includes(a));
+    }
+    this.zone.classList.toggle('guide', stick && !demo && !this.stick);
+    if (this.stick) return;
+    if (demo) {
+      this.demoStick = true;
+      this.base.classList.add('active', 'demo');
+      this.knob.style.transform = `translate(${demo.move.x * STICK_RADIUS}px, ${demo.move.y * STICK_RADIUS}px)`;
+    } else if (this.demoStick) {
+      this.demoStick = false;
+      this.base.classList.remove('demo');
+      this.stickReset();
+    }
   }
 
   /** Відпустити все (пауза, меню, втрата фокуса) — щоб не лишилося «залиплих» кнопок. */

@@ -189,6 +189,16 @@ dl.stats dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; 
   display: grid; place-items: center; transition: opacity .15s;
 }
 #touch-pad .stick-base.active { opacity: 1; transition: none; }
+/* Навчання (S008): кнопки кроку пульсують, показ ШІ «тримає» кнопки й веде джойстик. */
+#touch-pad button.guide { animation: btn-guide 1.1s ease-in-out infinite; }
+@keyframes btn-guide { 50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--c, #fff) 55%, transparent); } }
+#touch-pad button.demo { background: color-mix(in srgb, var(--c) 55%, rgba(10, 16, 21, .5)); transform: scale(.94); box-shadow: 0 0 0 3px var(--c); }
+#touch-pad .stick-base.demo { border-color: var(--accent); }
+#touch-pad .stick-zone.guide::after {
+  content: 'тягни тут'; position: absolute; left: 74px; top: calc(100% - 86px); transform: translate(-50%, -50%);
+  padding: 34px 10px; border: 2px dashed var(--accent); border-radius: 50%; color: var(--accent); font-size: 10px; font-weight: 700;
+  animation: btn-guide 1.1s ease-in-out infinite;
+}
 #touch-pad .stick-knob {
   width: 46px; height: 46px; border-radius: 50%; background: rgba(230, 236, 232, .45); border: 2px solid rgba(255, 255, 255, .5);
 }

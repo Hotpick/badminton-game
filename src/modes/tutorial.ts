@@ -5,7 +5,8 @@ import { type TutorialProgress, markLesson, saveProgress } from '../ui/tutorialP
 import { AI_LEVELS, AiPlayer } from '../ai/aiPlayer';
 import { SHOT_FAMILIES } from '../input/types';
 import { HitDrill, type FeedResult } from './hitDrill';
-import { type Device, type ErrorKind, type Lesson, LessonRun, TIPS, errorOf, hasDemo, lessonAssists, withButtons } from './lessons';
+import { type Device, type ErrorKind, type Lesson, LessonRun, errorOf, hasDemo, hintFor, lessonAssists, tipText, touchCues, withButtons } from './lessons';
+import { touchPad } from '../input/touch';
 import { readinessTier } from '../sim/shots';
 import { SIM_DT } from '../sim/constants';
 import { Mode, TouchAction } from './mode';
@@ -130,10 +131,27 @@ export class Tutorial implements Mode {
     this.onChange();
   }
 
+  /**
+   * Екранні кнопки (сенсор, S008 §2.9): кнопки кроку пульсують, а під час показу ШІ видно,
+   * що він тримає і куди веде джойстик.
+   */
+  private guideTouch(): void {
+    if (this.device !== 'touch') return;
+    const i = this.drill.lastInput;
+    if (this.drill.autopilot && i) {
+      const acts = [...SHOT_FAMILIES.filter((f) => i.shot[f]), ...(i.explosive ? ['explosive' as const] : [])];
+      touchPad().guide([], false, { acts, move: i.move });
+      return;
+    }
+    const cues = this.run.done ? { acts: [], stick: false } : touchCues(this.run.step);
+    touchPad().guide(cues.acts, cues.stick, null);
+  }
+
   /** Які кнопки зараз «натискає» ШІ — підсвічуємо в підказці. */
   private updateDemoKeys(): void {
     const i = this.drill.lastInput;
     if (!this.drill.autopilot || !i) return;
+    this.guideTouch();
     if (i.splitPressed) this.splitFlashUntil = this.drill.world.time + DEMO.flash;
     const keys = [
       Math.hypot(i.move.x, i.move.y) > 0.15 ? '[move]' : '',
@@ -336,7 +354,7 @@ export class Tutorial implements Mode {
 
   private hint(): string {
     if (this.run.done) return 'Урок пройдено.';
-    const text = withButtons(this.run.step.hint, this.device, (b) => `<kbd>${b}</kbd>`);
+    const text = withButtons(hintFor(this.run.step, this.device), this.device, (b) => `<kbd>${b}</kbd>`);
     if (!this.run.step.markers) return text;
     return `${text}<br><span class="sub">${this.toBase ? 'Тепер — назад на базу.' : 'Біжи до позначки.'}</span>`;
   }
@@ -351,7 +369,7 @@ export class Tutorial implements Mode {
       return `${r.step.goal}: ${r.successes} з ${r.attempts} (${pct(r.successes, r.attempts)}) · серія ${r.streak}, рекорд ${r.bestStreak}${court}`;
     }
     const of = r.step.of ? ` <span class="sub">з останніх ${r.step.of}</span>` : '';
-    const tip = r.tip ? `<div class="tip">${withButtons(TIPS[r.tip], this.device, (b) => `<kbd>${b}</kbd>`)}</div>` : '';
+    const tip = r.tip ? `<div class="tip">${withButtons(tipText(r.tip, this.device), this.device, (b) => `<kbd>${b}</kbd>`)}</div>` : '';
     const skip = r.canSkip ? `<div class="sub">Не виходить? ${this.device === 'kb' ? '<kbd>Esc</kbd>' : 'Пауза'} → «Пропустити урок»</div>` : '';
     return `${r.step.goal}: <b>${r.have} / ${r.step.need}</b>${of}${tip}${skip}`;
   }
@@ -363,6 +381,7 @@ export class Tutorial implements Mode {
   }
 
   private renderHud(): void {
+    this.guideTouch();
     const r = this.run;
     const steps = r.lesson.steps.length;
     const where = steps > 1 ? `крок ${r.stepIndex + 1}/${steps}${r.practice ? ` · ${this.device === 'kb' ? '<kbd>F</kbd>' : 'пауза'} — інший крок` : ''}` : '';
@@ -416,7 +435,7 @@ export class Tutorial implements Mode {
     const steps = r.lesson.steps
       .map((s, i) => {
         const mark = r.practice ? (i === r.stepIndex ? '›' : '·') : i < r.stepIndex || r.done ? '<span class="ok">✓</span>' : i === r.stepIndex ? '›' : '·';
-        return `<li>${mark} ${withButtons(s.hint, this.device, (b) => `<kbd>${b}</kbd>`)}</li>`;
+        return `<li>${mark} ${withButtons(hintFor(s, this.device), this.device, (b) => `<kbd>${b}</kbd>`)}</li>`;
       })
       .join('');
     const a = this.drill.world.assist[0];
@@ -460,6 +479,7 @@ export class Tutorial implements Mode {
   dispose(): void {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('pointerdown', this.onPointerDown);
+    if (this.device === 'touch') touchPad().guide([], false, null);
     this.hud.remove();
   }
 }

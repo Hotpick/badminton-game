@@ -343,6 +343,9 @@ Only Medium and Hard use jump smash, slice and deception (Hard does so 15–30% 
   the Easy AI on a normal match: win 3 before the AI wins 5, otherwise the count restarts at 0:0).
   After 3 identical mistakes in a row a targeted tip shows until the next success. After 20 attempts or
   3 minutes on a step the pause menu offers «Пропустити урок» (status skipped).
+  On touch, lessons 6 and 9 are hidden (no split-step, slice or deception buttons). The step's on-screen
+  buttons pulse, and a «тягни тут» ring shows in the stick zone when the step is about moving or aiming.
+  The AI demo lights the buttons it holds and moves the stick. Lessons 1 and 4 have touch-specific text.
 - **Training** (`src/modes/hitDrill.ts`): a robot feeds and you return. Drills: mixed, rear, front,
   defence, serve (switch with F). The assist toggles and the reach-zone view are there too.
   This is the only place where split-step timing is graded.
