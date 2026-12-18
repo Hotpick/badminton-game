@@ -3,16 +3,17 @@ import { COURT } from '../sim/constants';
 import { VIEW_W, pxPerMeter, toScreen } from './view';
 
 const LOSS_LINES = [
-  'Fuck!',
-  'Shit!',
-  'Damn!',
-  'Bollocks!',
-  'Bloody hell!',
-  'Goddamn!',
-  'Son of a bitch!',
-  'Motherfucker!',
-  'Fucking hell!',
-  'Bullshit!',
+  'Лох із ракеткою!',
+  'Йобаний волан!',
+  'Волан — підар, любить сітку!',
+  'Бляха, ворушись!',
+  'Ракетка винна, ага.',
+  'Пиздець, який удар!',
+  'Сітку, сука, шкода!',
+  'Ти шо, на пікніку?',
+  'Довбойобе, ноги!',
+  'Дід би відбив!',
+  'Хуйня, переграєм!',
 ] as const;
 
 const COACH_X = COURT.doublesHalfWidth + 1.55;
