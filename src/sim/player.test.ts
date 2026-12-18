@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PlayerInput, emptyInput } from '../input/types';
 import { SIM_DT } from './constants';
-import { PLAYER, PlayerState, READY, SHOT_RECOVERY, createPlayer, gradeSplit, inReach, readiness, startLunge, startShotRecovery, stepPlayer } from './player';
+import { PLAYER, PlayerState, READY, SHOT_RECOVERY, STAMINA, createPlayer, gradeSplit, inReach, readiness, startLunge, startShotRecovery, stepPlayer } from './player';
 import { newSwing } from './swing';
 import { v3 } from './vec3';
 
@@ -135,6 +135,58 @@ describe('lunge and jump', () => {
     expect(maxZ).toBeGreaterThan(0.4);
     expect(maxZ).toBeLessThan(0.5);
     expect(reached).toBe(true);
+  });
+});
+
+describe('stamina', () => {
+  it('charges less for a jump or lunge without a run-up', () => {
+    const jump = { ...emptyInput(), explosivePressed: true };
+    const standing = createPlayer(1, true);
+    const running = createPlayer(1, true);
+    running.vel.y = -PLAYER.speedForward;
+    stepPlayer(standing, jump, noAssist);
+    stepPlayer(running, jump, noAssist);
+    expect(standing.fatigue).toBe(STAMINA.jumpCost);
+    expect(running.fatigue).toBeCloseTo(STAMINA.jumpCost + STAMINA.jumpRunUpCost);
+
+    standing.fatigue = 0;
+    running.fatigue = 0;
+    running.vel.y = -PLAYER.speedForward;
+    startLunge(standing, { x: 0, y: -1 });
+    startLunge(running, { x: 0, y: -1 });
+    expect(standing.fatigue).toBe(STAMINA.lungeCost);
+    expect(running.fatigue).toBeCloseTo(STAMINA.lungeCost + STAMINA.lungeRunUpCost);
+  });
+
+  it('slows the push-off after a series of lunges and jumps', () => {
+    const fresh = createPlayer(1, true);
+    const tired = createPlayer(1, true);
+    const jump = { ...emptyInput(), explosivePressed: true };
+
+    for (const dir of [1, -1, 1, -1]) {
+      startLunge(tired, { x: 0, y: dir });
+      while (tired.mode === 'lunge') stepPlayer(tired, emptyInput(), noAssist);
+    }
+
+    fresh.pos = { ...tired.pos };
+    for (const p of [fresh, tired]) {
+      stepPlayer(p, jump, noAssist);
+      while (p.mode === 'jump') stepPlayer(p, emptyInput(), noAssist);
+    }
+    expect(tired.z).toBe(fresh.z);
+    expect(tired.modeDuration).toBe(fresh.modeDuration);
+    expect(tired.fatigue).toBeGreaterThan(fresh.fatigue!);
+
+    run(fresh, hold(1, 0), PLAYER.jumpRecover);
+    run(tired, hold(1, 0), PLAYER.jumpRecover);
+    expect(tired.vel.x).toBeLessThan(fresh.vel.x);
+
+    run(fresh, hold(1, 0), 0.4);
+    run(tired, hold(1, 0), 0.4);
+    expect(tired.vel.x).toBeCloseTo(fresh.vel.x);
+    const fatigueAfterRun = tired.fatigue!;
+    run(tired, emptyInput(), 1);
+    expect(tired.fatigue).toBeLessThan(fatigueAfterRun);
   });
 });
 

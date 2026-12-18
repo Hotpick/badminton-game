@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyInput } from '../input/types';
 import { SIM_DT } from './constants';
-import { gradeSplit } from './player';
+import { STAMINA, gradeSplit } from './player';
 import { serviceBox } from './rules';
 import { AI_LEVELS, AiPlayer, bestContact } from '../ai/aiPlayer';
 import { solveAngleForSpeed, solveForApex } from './trajectory';
@@ -11,6 +11,18 @@ import { BASE_DEPTH } from './shots';
 import { newSwing } from './swing';
 
 describe('world', () => {
+  it('restores stamina partially once between points', () => {
+    const w = new World({ stamina: true });
+    const [p1, p2] = w.players;
+    p1.fatigue = 0.8;
+    p2.fatigue = 0.4;
+    w.giveServe(-1);
+    const tired = [0.8, 0.4].map((fatigue) => fatigue * STAMINA.fatigueRetainedBetweenPoints);
+    expect(w.players.map((p) => p.fatigue)).toEqual(tired);
+    for (let t = 0; t < 2; t += SIM_DT) w.step([null, null]);
+    expect(w.players.map((p) => p.fatigue)).toEqual(tired);
+  });
+
   it.each([1, -1] as const)('updates a queued side swing as the player moves (side %s)', (side) => {
     const w = new World();
     const p = w.playerOf(side);
@@ -121,17 +133,22 @@ describe('world', () => {
   }
 
   /** Смеш з місця; `settled` — скільки гравець «устиг постояти» (примусово, ніби щойно прибіг). */
-  function smashWhenSettled(settled: number | null) {
-    const w = new World();
+  function smashWhenSettled(settled: number | null, jump = false) {
+    const w = new World({ stamina: true });
     const p = w.players[0];
     p.pos = { x: 0.3, y: 4.6 };
     const from = v3(0, -4, 2.3);
     w.launch(from, solveForApex(from, { x: 0.3, y: 4.6 }, 6.5)!.vel, -1);
     const ideal = bestContact(w, p)!.t;
     let pressed = false;
+    let jumped = false;
     for (let t = 0; t < 4; t += SIM_DT) {
       const now = w.time + SIM_DT;
       const input = emptyInput();
+      if (jump && !jumped && now >= ideal - 0.20) {
+        input.explosivePressed = true;
+        jumped = true;
+      }
       if (now >= ideal - 0.5 && now < ideal) {
         input.shot.power = true;
         if (!pressed) input.shotPressed = 'power';
@@ -140,10 +157,24 @@ describe('world', () => {
       if (settled !== null) p.settled = settled;
       w.step([input, null]);
       const c = w.drainEvents().find((e) => e.type === 'contact');
-      if (c?.type === 'contact') return { c, shotRecovery: p.shotRecovery, base: { ...p.base } };
+      if (c?.type === 'contact') return { c, shotRecovery: p.shotRecovery, base: { ...p.base }, fatigue: p.fatigue };
     }
     return null;
   }
+
+  it('charges the extra stamina cost only for a resolved jump smash', () => {
+    const grounded = smashWhenSettled(null)!;
+    expect(grounded.c.shot).toBe('smash');
+    expect(grounded.fatigue).toBe(0);
+
+    const jumpSmash = smashWhenSettled(null, true)!;
+    expect(jumpSmash.c.shot).toBe('smash-jump');
+    expect(jumpSmash.fatigue).toBeCloseTo(STAMINA.jumpCost + STAMINA.jumpSmashCost);
+
+    const rushed = smashWhenSettled(0, true)!;
+    expect(rushed.c.shot).toBe('clear-att');
+    expect(rushed.fatigue).toBeCloseTo(STAMINA.jumpCost);
+  });
 
   it('S001-I3, S001-I8: a player who just arrived loses the full smash; the contact sets the base', () => {
     const ready = smashWhenSettled(null)!;
@@ -177,10 +208,10 @@ describe('world', () => {
 
   it('a block held before the attack has a wider timing window', () => {
     /** Смеш у гравця; М'який затиснуто з `holdFrom` с до моменту відпуску, відпуск із похибкою `offset`. */
-    const block = (offset: number, early: boolean) => {
+    const block = (offset: number, early: boolean, jumpSmash = false) => {
       const w = new World();
       w.players[0].pos = { x: 0.4, y: 3.4 };
-      const from = v3(0, -3, 2.8);
+      const from = jumpSmash ? v3(0, -4.5, 3.2) : v3(0, -3, 2.8);
       const start = w.time;
       let launched = false;
       let ideal = Infinity;
@@ -188,7 +219,7 @@ describe('world', () => {
       for (let t = 0; t < 3; t += SIM_DT) {
         const now = w.time + SIM_DT;
         if (!launched && now - start >= 0.3) {
-          w.launch(from, solveAngleForSpeed(from, { x: 0.3, y: 3.8 }, 70)!.vel, -1);
+          w.launch(from, solveAngleForSpeed(from, { x: 0.3, y: 3.8 }, jumpSmash ? 122 : 70)!.vel, -1);
           launched = true;
           ideal = bestContact(w, w.players[0])!.t;
         }
@@ -201,13 +232,14 @@ describe('world', () => {
         }
         w.step([input, null]);
         const c = w.drainEvents().find((e) => e.type === 'contact');
-        if (c?.type === 'contact') return c.timing;
+        if (c?.type === 'contact') return c;
       }
       return null;
     };
-    expect(block(0, true)).toBe('perfect');
-    expect(block(-0.05, false)).not.toBe('perfect');
-    expect(block(-0.05, true)).toBe('perfect');
+    expect(block(0, true)?.timing).toBe('perfect');
+    expect(block(-0.05, false)?.timing).not.toBe('perfect');
+    expect(block(-0.05, true)?.timing).toBe('perfect');
+    expect(block(0, true, true)).toMatchObject({ shot: 'block', timing: 'perfect' });
   });
 
   it('a smash at a standing player flies through the body and lands in', () => {

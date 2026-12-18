@@ -1,0 +1,15 @@
+:root {
+  color-scheme: dark;
+  color: #e7dcc9;
+  background: #101117;
+  font: 15px system-ui, sans-serif;
+}
+
+body { margin: 0; min-height: 100dvh; display: grid; place-items: center; }
+#app { width: min(800px, 100vw); }
+canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+.arena-controls { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px; }
+h1 { margin: 0; font-size: 1.15rem; font-weight: 600; }
+button { min-height: 44px; padding: 8px 14px; color: inherit; background: #242431; border: 1px solid #625746; border-radius: 4px; font: inherit; cursor: pointer; }
+button:hover { background: #323042; }
+#renderer-status { margin: 0 14px 14px; }

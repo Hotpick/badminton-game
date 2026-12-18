@@ -8,7 +8,8 @@ import { touchControlsOn } from '../ui/device';
 import { Controller, FlippedController } from '../input/types';
 import type { Settings } from '../ui/settings';
 import { lookAhead } from '../render/cameraRig';
-import { createNet, drawNet } from '../render/court';
+import { createNet, drawNet, type MatchCourt } from '../render/court';
+import { drawArenaEffects } from '../render/arenaEffects';
 import { CHARACTER_APPEARANCES } from '../render/characterAppearance';
 import { CoachView } from '../render/coachView';
 import { PlayerView } from '../render/playerView';
@@ -33,7 +34,7 @@ import {
   sideOf,
 } from '../sim/rules';
 import { lateTag, lowTag, shotCaption } from '../sim/shots';
-import { lerp } from '../sim/vec3';
+import { lerp, type Vec3 } from '../sim/vec3';
 import { World } from '../sim/world';
 import { Scoreboard } from '../ui/scoreboard';
 import { toast } from '../ui/toast';
@@ -47,6 +48,7 @@ export interface MatchConfig {
   /** Індекс геймпада, який P1 використовує разом із клавіатурою (якщо вільний). */
   p1Pad: number | null;
   settings: Settings;
+  court?: MatchCourt;
   /** Якщо задано — P1 теж AI (режим «AI проти AI»). */
   p1Ai?: AiLevelId;
   /** Розіграш завершено (урок 11 навчання веде свій рахунок, S008). */
@@ -71,7 +73,7 @@ const REASON: Record<FaultReason, string> = {
 export class MatchMode implements Mode {
   readonly title = 'Матч';
   readonly layer = new Container();
-  readonly world = new World();
+  readonly world: World;
   readonly match: MatchState;
 
   private readonly controllers: [Controller, Controller];
@@ -82,10 +84,12 @@ export class MatchMode implements Mode {
   private readonly worldLayer = new Container();
   private readonly overlay = new Graphics();
   private readonly net = createNet();
-  private readonly views: [PlayerView, PlayerView] = [new PlayerView(CHARACTER_APPEARANCES.blue), new PlayerView(CHARACTER_APPEARANCES.red)];
+  private readonly views: [PlayerView, PlayerView];
   private readonly shuttleView = new ShuttleView();
   private readonly scoreboard: Scoreboard;
   private readonly coach: CoachView | null;
+  private readonly arenaEffects: Graphics | null;
+  private smashEffect: { point: Vec3; at: number } | null = null;
 
   private phase: Phase = 'serve';
   private phaseTime = 0;
@@ -96,7 +100,11 @@ export class MatchMode implements Mode {
   private onChange: () => void = () => {};
 
   constructor(readonly config: MatchConfig) {
+    this.world = new World({ stamina: config.settings.stamina });
     this.match = newMatch(config.system, coinToss());
+    const evening = config.court === 'evening';
+    const renderer = evening ? 'v2' : undefined;
+    this.views = [new PlayerView(CHARACTER_APPEARANCES.blue, renderer), new PlayerView(CHARACTER_APPEARANCES.red, renderer)];
     // Асисти людей — з налаштувань; AI їх вимикає для себе сам (тому створюється після).
     for (const i of [0, 1] as const) Object.assign(this.world.assist[i], config.settings.players[i]);
     let p1: Controller;
@@ -134,6 +142,7 @@ export class MatchMode implements Mode {
 
     this.coach = config.p1Ai ? null : new CoachView();
     if (this.coach) this.layer.addChild(this.coach.container);
+    this.arenaEffects = evening ? this.layer.addChild(new Graphics()) : null;
     this.scoreboard = new Scoreboard(this.names);
     this.setupServe();
     this.announceToss();
@@ -149,7 +158,8 @@ export class MatchMode implements Mode {
 
   dispose(): void {
     this.scoreboard.dispose();
-    this.coach?.container.destroy({ children: true });
+    for (const view of this.views) view.dispose();
+    this.layer.destroy({ children: true });
   }
 
   usesPad(index: number): boolean {
@@ -183,12 +193,17 @@ export class MatchMode implements Mode {
     this.world.giveServe(sideOf(server));
     this.shots = 0;
     this.landing = null;
+    this.smashEffect = null;
     this.scoreboard.render(m);
     this.setPhase('serve');
     this.onChange();
   }
 
   step(): void {
+    const stamina = this.config.settings.stamina;
+    if (stamina !== (this.world.players[0].fatigue !== null)) {
+      for (const player of this.world.players) player.fatigue = stamina ? 0 : null;
+    }
     this.phaseTime += SIM_DT;
     this.coach?.step(SIM_DT);
     const inputs: [ReturnType<Controller['poll']>, ReturnType<Controller['poll']>] = [this.controllers[0].poll(), this.controllers[1].poll()];
@@ -211,6 +226,9 @@ export class MatchMode implements Mode {
         const id = idOf(e.side);
         this.views[id].strike(this.world.players[id], e.contact, e.shot);
         this.shuttleView.hit(e.shot);
+        if (this.arenaEffects && e.shot.startsWith('smash')) {
+          this.smashEffect = { point: e.contact, at: this.world.players[0].time };
+        }
         this.shots++;
         if (this.phase === 'serve') {
           this.world.confine = [null, null];
@@ -269,6 +287,7 @@ export class MatchMode implements Mode {
   }
 
   render(alpha: number): void {
+    this.scoreboard.updateStamina(this.world.players[0].fatigue, this.world.players[1].fatigue);
     const s = this.world.shuttle;
     const pos = s.phase === 'flight' ? lerp(s.prevPos, s.pos, alpha) : s.pos;
     const visible = s.phase !== 'idle' || this.world.server !== null;
@@ -291,6 +310,7 @@ export class MatchMode implements Mode {
     // Читання смешу: замах нападника показує бік — смуга на половині захисника.
     for (const tell of this.world.tell) if (tell) drawSmashLane(g, tell.side, tell.x);
     if (this.landing) groundCircle(g, this.landing.x, this.landing.y, 0.2, 12).stroke({ color: this.landing.color, width: 1, pixelLine: true });
+    if (this.arenaEffects) drawArenaEffects(this.arenaEffects, this.world.players[0].time, this.smashEffect);
   }
 
   onViewportChange(): void {
@@ -324,6 +344,7 @@ export class MatchMode implements Mode {
   restart(): void {
     this.coach?.reset();
     Object.assign(this.match, newMatch(this.config.system, coinToss()));
+    for (const player of this.world.players) player.fatigue = this.config.settings.stamina ? 0 : null;
     this.stats = { rallies: 0, longest: 0, shots: 0 };
     this.setupServe();
     this.announceToss();
@@ -337,6 +358,7 @@ export class MatchMode implements Mode {
       <h2>Матч</h2>
       <dl class="stats">
         <dt>Система</dt><dd>${m.system.name}</dd>
+        <dt>Корт</dt><dd>${this.config.court === 'evening' ? 'Вечірній' : 'Турнірний'}</dd>
         ${this.config.p1Ai ? `<dt>Знизу</dt><dd>${this.controllers[0].label}</dd>` : ''}
         <dt>${this.config.p1Ai ? 'Зверху' : 'Суперник'}</dt><dd>${this.controllers[1].label}</dd>
         <dt>Гейми</dt><dd>${m.games[0]} : ${m.games[1]}</dd>

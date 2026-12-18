@@ -53,6 +53,28 @@ describe('shot resolver', () => {
 });
 
 describe('shot planning', () => {
+  it.each([1, -1] as const)('a charged jump smash crosses the defence sooner and lower (side %s)', (side) => {
+    const compare = (type: 'smash' | 'smash-jump', z: number) => {
+      const contact = v3(0, 4.5 * side, z);
+      const c = ctx({ side, contact, airborne: type === 'smash-jump', family: 'power', power: 1, quality: 0.9 });
+      const plan = planShot(type, c, () => 0.25); // zero Gaussian scatter
+      const solution = solvePlan(plan, contact, side);
+      const flight = predictFlight(contact, solution.vel);
+      expect(flight.hitNet).toBe(false);
+      expect(inSinglesCourt(flight.landing!.x, flight.landing!.y)).toBe(true);
+      const index = flight.samples.findIndex((sample) => sample.y * side <= -3);
+      expect(index).toBeGreaterThan(0);
+      return { speed: solution.speed, angle: solution.elevationRad, time: index * SIM_DT, height: flight.samples[index].z };
+    };
+
+    const ground = compare('smash', 2.65);
+    const jump = compare('smash-jump', 3.05);
+    expect(jump.speed).toBeGreaterThan(ground.speed * 1.25);
+    expect(jump.time).toBeLessThan(ground.time - 0.03);
+    expect(jump.height).toBeLessThan(ground.height - 0.15);
+    expect(jump.angle).toBeLessThan(ground.angle);
+  });
+
   const fixed = () => 0.5; // gauss(0.5, 0.5) ≈ 0 — без розкиду
   it('P1 aim left / right / deep / short', () => {
     const left = planShot('clear', ctx({ aim: { x: -1, y: 0 }, quality: 1 }), fixed);

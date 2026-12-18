@@ -1,6 +1,7 @@
 import { Container, Graphics } from 'pixi.js';
 import { PLAYER, PlayerState, reachVolume } from '../sim/player';
-import type { ShotType } from '../sim/shots';
+import { strokeFor, type ShotType } from '../sim/shots';
+import type { Stroke } from '../sim/swing';
 import type { Vec3 } from '../sim/vec3';
 import { SIM_DT } from '../sim/constants';
 import type { CharacterAppearance } from './characterAppearance';
@@ -9,7 +10,7 @@ import { contactFramePosition } from './contactFrame';
 import type { Interception } from './interception';
 import { paintAthlete } from './paintAthlete';
 import { paintAthleteShadow } from './athleteLighting';
-import { athleteRendering } from './athleteRendering';
+import { athleteRendering, type AthleteRenderer } from './athleteRendering';
 import { AthleteSpriteV2 } from './v2/athleteSpriteV2';
 import { COLORS, groundCircle, pxPerMeter, toScreen } from './view';
 
@@ -28,19 +29,25 @@ export class PlayerView {
   /** Маркер бази (куди повертатися між ударами) — для людей, docs/specs/S001-court-positioning.md §3.4. */
   showBase = false;
 
-  constructor(private readonly appearance: CharacterAppearance) {
+  constructor(private readonly appearance: CharacterAppearance, private readonly renderer?: AthleteRenderer) {
     this.container.addChild(this.body, this.v2.sprite, this.fx);
   }
 
+  dispose(): void {
+    this.v2.destroy();
+    this.container.destroy({ children: true });
+    this.ground.destroy();
+  }
+
   private readonly skeleton = new AthletePose();
-  private hit?: { point: Vec3; shot: ShotType; forehand: boolean; at: number; firstFrame?: number; firstShuttle?: Vec3 };
+  private hit?: { point: Vec3; shot: ShotType; stroke: Stroke; forehand: boolean; at: number; firstFrame?: number; firstShuttle?: Vec3 };
   private reaction?: { won: boolean; at: number };
   private trail: { x: number; y: number; at: number }[] = [];
   private dust?: { x: number; y: number; at: number };
   private lastMode: PlayerState['mode'] = 'ground';
 
   strike(p: PlayerState, point: Vec3, shot: ShotType): void {
-    this.hit = { point: { ...point }, shot, forehand: p.swing?.forehand ?? true, at: p.time };
+    this.hit = { point: { ...point }, shot, stroke: strokeFor(point.z, p.z), forehand: p.swing?.forehand ?? true, at: p.time };
   }
 
   react(p: PlayerState, won: boolean): void {
@@ -128,7 +135,7 @@ export class PlayerView {
       const a = this.trail[i - 1], c = this.trail[i];
       b.moveTo(a.x, a.y).lineTo(c.x, c.y).stroke({ width: 1.3, color: 0xcaffff, alpha: 0.38 * (1 - (now - a.at) / 0.075) });
     }
-    const v2 = athleteRendering.renderer === 'v2' && this.v2.draw(pose, this.appearance);
+    const v2 = (this.renderer ?? athleteRendering.renderer) === 'v2' && this.v2.draw(pose, this.appearance);
     this.v2.sprite.visible = v2;
     if (!v2) paintAthlete(b, pose, this.appearance, p, pxPerMeter(y, 1));
     const fx = this.fx.clear();

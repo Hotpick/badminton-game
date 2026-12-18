@@ -1,0 +1,123 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, sans-serif;
+  color: #172f46;
+  background: #f0f3f7;
+}
+
+body {
+  margin: 0;
+}
+
+.skeleton-lab {
+  max-width: 68rem;
+  margin-inline: auto;
+  padding: clamp(1rem, 4vw, 3rem);
+}
+
+.skeleton-header {
+  margin-bottom: clamp(1rem, 3vw, 1.75rem);
+}
+
+.skeleton-header h1 {
+  margin: 0;
+  font-size: clamp(2rem, 5vw, 3.25rem);
+  font-weight: 720;
+  line-height: 1.05;
+  letter-spacing: -0.045em;
+}
+
+.skeleton-header p {
+  margin: 0.6rem 0 0;
+  color: #486176;
+  font-size: 0.95rem;
+}
+
+.skeleton-header p [aria-hidden] {
+  margin-inline: 0.3em;
+}
+
+.skeleton-viewer {
+  overflow: hidden;
+  border: 1px solid #c5d1dd;
+  border-radius: 0.9rem;
+  background: #fff;
+}
+
+.skeleton-toolbar,
+.skeleton-views,
+.skeleton-playback {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.skeleton-toolbar {
+  justify-content: space-between;
+  padding: 0.6rem 0.75rem;
+  border-bottom: 1px solid #c5d1dd;
+}
+
+.skeleton-toolbar button {
+  min-height: 2.75rem;
+  padding: 0.45rem 0.8rem;
+  border: 1px solid transparent;
+  border-radius: 0.45rem;
+  background: transparent;
+  color: #254766;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.skeleton-toolbar button:hover {
+  background: #eef4fa;
+}
+
+.skeleton-playback select {
+  min-height: 2.75rem;
+  padding-inline: 0.55rem;
+  border: 1px solid #b6cadd;
+  border-radius: 0.45rem;
+  background: #fff;
+  color: #254766;
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.skeleton-toolbar button[aria-pressed="true"] {
+  border-color: #b6cadd;
+  background: #e4eef8;
+  color: #153858;
+}
+
+.skeleton-viewer canvas {
+  display: block;
+  width: 100%;
+  height: clamp(16rem, calc(100dvh - clamp(15.5rem, 24vw, 19rem)), 47rem);
+  touch-action: none;
+  cursor: grab;
+}
+
+.skeleton-viewer canvas:active {
+  cursor: grabbing;
+}
+
+.skeleton-viewer :focus-visible {
+  outline: 2px solid #286799;
+  outline-offset: -3px;
+}
+
+.skeleton-viewer footer {
+  padding: 0.75rem 1rem;
+  border-top: 1px solid #c5d1dd;
+  color: #486176;
+  font-size: 0.83rem;
+}
+
+@media (max-width: 29rem) {
+  .skeleton-viewer canvas {
+    height: clamp(16rem, calc(100dvh - 18.75rem), 47rem);
+  }
+}

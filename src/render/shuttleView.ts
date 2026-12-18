@@ -63,10 +63,10 @@ export class ShuttleView {
     this.trail = [];
   }
 
-  update(pos: Vec3, vel: Vec3, visible: boolean): void {
+  update(pos: Vec3, vel: Vec3, visible: boolean, frameDt?: number): void {
     // Власний годинник за кадрами: модулі передають лише стан, без часу.
     const now = performance.now() / 1000;
-    const dt = this.lastSeen ? Math.min(0.1, now - this.lastSeen) : 0;
+    const dt = frameDt ?? (this.lastSeen ? Math.min(0.1, now - this.lastSeen) : 0);
     this.lastSeen = now;
     this.time += dt;
 

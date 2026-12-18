@@ -11,8 +11,9 @@ import { isRallyLesson, lessonById } from './modes/lessons';
 import { FinalLesson } from './modes/finalLesson';
 import { Menu, MenuChoice, connectedPads } from './ui/menu';
 import { PauseScreen } from './ui/pauseScreen';
-import { createCourt } from './render/court';
+import { createCourt, type MatchCourt } from './render/court';
 import { drawWallScore } from './render/hall';
+import { createNightCourt, NIGHT_SKY } from './render/nightCourt';
 import { CAMERA, COLORS, VIEW_H, VIEW_W, setViewport, toGround } from './render/view';
 import { FixedLoop } from './sim/loop';
 import { IS_TOUCH, isMobileLayout, landscapeQuery, syncUiClasses, touchControlsOn } from './ui/device';
@@ -54,9 +55,17 @@ const rig = new CameraRig(world);
 
 // ---------- Режими й меню ----------
 let mode: Mode | undefined;
+let activeCourt: MatchCourt = 'standard';
 const loop = new FixedLoop(() => mode!.step());
 
+function rebuildCourt(): void {
+  for (const c of courtLayer.removeChildren()) c.destroy({ children: true });
+  courtLayer.addChild(activeCourt === 'evening' ? createNightCourt() : createCourt());
+}
+
 function refreshWallScore(): void {
+  wallScore.visible = activeCourt === 'standard';
+  if (!wallScore.visible) return;
   drawWallScore(wallScore, mode instanceof MatchMode ? mode.match : mode instanceof FinalLesson ? mode.matchMode.match : undefined);
 }
 
@@ -72,8 +81,7 @@ function fit(): void {
   const changed = next.w !== VIEW_W || next.h !== VIEW_H || next.cy !== CAMERA.cy;
   if (changed) {
     setViewport(next.w, next.h, next.cy);
-    for (const c of courtLayer.removeChildren()) c.destroy({ children: true });
-    courtLayer.addChild(createCourt());
+    rebuildCourt();
     mode?.onViewportChange?.();
     refreshWallScore();
   }
@@ -96,6 +104,12 @@ function setMode(next: Mode): void {
     mode.dispose?.();
   }
   mode = next;
+  const court = next instanceof MatchMode ? next.config.court ?? 'standard' : 'standard';
+  if (activeCourt !== court) {
+    activeCourt = court;
+    app.renderer.background.color = court === 'evening' ? NIGHT_SKY : COLORS.sky;
+    rebuildCourt();
+  }
   world.addChild(mode.layer);
   mode.setOnChange(() => {
     refreshWallScore();
@@ -111,17 +125,19 @@ function newDrill(): HitDrill {
 }
 
 function fromMenu(c: MenuChoice): void {
+  const settings = menu.settings;
+  const court = settings.matchCourt;
   switch (c.kind) {
     case 'match-ai':
-      setMode(new MatchMode({ system: c.system, opponent: { kind: 'ai', level: c.level }, p1Pad: connectedPads()[0] ?? null, settings: menu.settings }));
+      setMode(new MatchMode({ system: c.system, opponent: { kind: 'ai', level: c.level }, p1Pad: connectedPads()[0] ?? null, settings, court }));
       break;
     case 'ai-vs-ai':
-      setMode(new MatchMode({ system: c.system, opponent: { kind: 'ai', level: c.p2 }, p1Pad: null, settings: menu.settings, p1Ai: c.p1 }));
+      setMode(new MatchMode({ system: c.system, opponent: { kind: 'ai', level: c.p2 }, p1Pad: null, settings, court, p1Ai: c.p1 }));
       break;
     case 'match-2p': {
       // P2 — останній підключений геймпад; P1 — клавіатура (+ перший геймпад, якщо їх два).
       const p2 = c.pads[c.pads.length - 1];
-      setMode(new MatchMode({ system: c.system, opponent: { kind: 'gamepad', index: p2 }, p1Pad: c.pads.length > 1 ? c.pads[0] : null, settings: menu.settings }));
+      setMode(new MatchMode({ system: c.system, opponent: { kind: 'gamepad', index: p2 }, p1Pad: c.pads.length > 1 ? c.pads[0] : null, settings, court }));
       break;
     }
     case 'hit-drill':

@@ -75,6 +75,15 @@ dl.stats dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; 
 #scoreboard .name { flex: 1; font-weight: 700; }
 #scoreboard .name.p1 { color: #6fb6ff; }
 #scoreboard .name.p2 { color: #ff8a7d; }
+#scoreboard .stamina {
+  appearance: none; flex: 0 0 34px; width: 34px; height: 6px;
+  background: #2a3a46; border: 0; border-radius: 2px; overflow: hidden;
+}
+#scoreboard .stamina::-webkit-meter-bar { background: #2a3a46; border: 0; border-radius: 2px; }
+#scoreboard .stamina::-webkit-meter-optimum-value { background: var(--ok); }
+#scoreboard .stamina::-webkit-meter-suboptimum-value { background: var(--accent); }
+#scoreboard .stamina::-moz-meter-bar { background: var(--ok); }
+#scoreboard .stamina:-moz-meter-sub-optimum::-moz-meter-bar { background: var(--accent); }
 #scoreboard .past { color: var(--muted); min-width: 18px; text-align: right; }
 #scoreboard .pts { min-width: 22px; text-align: right; font-weight: 700; font-size: 15px; color: #fff; }
 #scoreboard .won .name::after { content: ' 🏆'; }

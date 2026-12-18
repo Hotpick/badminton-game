@@ -1,6 +1,6 @@
 import { PlayerInput, type ShotFamily, emptyInput } from '../input/types';
 import { SIM_DT, inSinglesCourt } from './constants';
-import { Assist, PLAYER, PlayerState, ReachState, Side, bodySnapshot, createPlayer, defaultBase, inReach, readiness, requestSplit, startLunge, startShotRecovery, stepPlayer } from './player';
+import { Assist, PLAYER, PlayerState, ReachState, STAMINA, Side, bodySnapshot, createPlayer, defaultBase, inReach, readiness, requestSplit, spendStamina, startLunge, startShotRecovery, stepPlayer } from './player';
 import type { Box } from './rules';
 import {
   ContactContext,
@@ -125,7 +125,7 @@ export interface SmashTell {
 }
 
 export class World {
-  readonly players: [PlayerState, PlayerState] = [createPlayer(1), createPlayer(-1)];
+  readonly players: [PlayerState, PlayerState];
   readonly shuttle: ShuttleState = createShuttle();
   readonly assist: [PlayerAssist, PlayerAssist] = [
     { autoReturn: false, autoTiming: false, autoSplit: false },
@@ -150,6 +150,10 @@ export class World {
 
   /** Підказки напрямку смешу кожного гравця (див. TELL); скидаються з кожним новим польотом. */
   tell: [SmashTell | null, SmashTell | null] = [null, null];
+
+  constructor({ stamina = false } = {}) {
+    this.players = [createPlayer(1, stamina), createPlayer(-1, stamina)];
+  }
 
   private cachePath(from: Vec3, vel: Vec3): void {
     this.tell = [null, null];
@@ -244,7 +248,10 @@ export class World {
     this.server = side;
     this.shuttle.phase = 'idle';
     this.lastHitter = null;
-    for (const p of this.players) p.base = defaultBase(p.side);
+    for (const p of this.players) {
+      p.base = defaultBase(p.side);
+      if (p.fatigue !== null) p.fatigue *= STAMINA.fatigueRetainedBetweenPoints;
+    }
   }
 
   /** Де волан, коли гравець тримає його для подачі. */
@@ -266,7 +273,7 @@ export class World {
       // низький — тоді вчасний відпуск оцінило б як «рано» на ~0.3 с, і удар ставав рамкою.
       this.seenIdeal[i] = p.swing?.phase === 'charge' && p.swing.swingAt === null ? this.idealContactTime(p) : null;
       // До подачі ноги стоять: ні кроків, ні стрибка/випаду.
-      stepPlayer(p, box ? { ...input, move: { x: 0, y: 0 }, explosive: false, explosivePressed: false, lungePressed: false } : input, this.assist[i]);
+      stepPlayer(p, box ? { ...input, move: { x: 0, y: 0 }, explosive: false, explosivePressed: false, lungePressed: false } : input, this.assist[i], SIM_DT, this.shuttle.phase === 'flight');
       if (box && held) {
         const m = 0.3; // з запасом на ширину стопи — не стояти на лінії
         p.pos.x = Math.min(box.xMax - m, Math.max(box.xMin + m, held.x));
@@ -519,6 +526,7 @@ export class World {
       readiness: ready,
     };
     const shot = resolveShot(ctx);
+    if (shot === 'smash-jump') spendStamina(p, STAMINA.jumpSmashCost);
     const intended = ready >= READINESS.full ? shot : resolveShot({ ...ctx, readiness: 1 });
     const plan = planShot(shot, ctx, this.rand);
     const sol = solvePlan(plan, contact, p.side);

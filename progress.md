@@ -54,6 +54,18 @@ Original prompt: Create a dev page at /character-lab in badminton-game using the
 - Filled all 15 banner slots with brand logos. Banner dimensions and positions follow the existing court layout.
 - Logo art sources: [Badminton HQ](https://badmintonhq.co.uk/pages/brands) (adidas, Ashaway, Babolat, Carlton, HEAD, Karakal, Li-Ning, Victor, Yonex), [Central Sports](https://centralsports.co.uk/pages/brands) (Apacs, Hundred, JNICE, RSL), [FZ Forza](https://fz-forza.com/), and [Gosen Canada](https://www.gosencanada.com/). The atlas crops margins and fits each mark onto a banner face.
 
+## Side Strokes in Matches
+
+- The swing updates its predicted side during preparation. The actual contact then selects forehand or backhand, with a centered contact retaining the prepared side.
+- The player rig distinguishes the wider forehand drive from the compact forehand block. Chrome captures confirmed both contact sides, including the mirrored player and Renderer V2.
+- The production build and 518 tests passed. The four opt-in positioning checks were skipped by the default test run.
+
+## Rear-Court Backhand
+
+- The rear-backhand animation requires a left-court contact, recent retreat, and a player who is still getting set. The rig eases out of the torso turn as the player settles.
+- A complete seeded AI-vs-AI match in Chrome finished 15–2, 15–3. Beyond 4.6 m from the net, it produced no rear backhands in 62 right-corner contacts and three in 61 left-corner contacts. All three followed recent retreat.
+- The production build and all 132 renderer tests passed.
+
 ## Tournament Hall
 
 - The shared court now renders the approved tournament hall with spectator stands on the right, a warm-up area and officials' tables on the left, and tournament banners behind the far baseline.
@@ -67,3 +79,44 @@ Original prompt: Create a dev page at /character-lab in badminton-game using the
 - Reduced the coach and speech bubble footprint and moved the coach farther from the sideline. Verified that the longest line and the entire figure fit the portrait viewport at normal and wide camera zoom.
 - Redrew the smaller coach with cartoon proportions, round glasses, a moustache, a whistle, and separate win and loss expressions. Reduced the caption from 7 to 6 internal pixels. Compared matched game frames and isolated 4× coach renders in Chrome, then verified the longest line in portrait.
 - Animated the coach's shoulders for two alternating arm waves on a loss, with the clipboard attached to the moving hand, and the head for two short nods on a win. Reduced the caption from 6 to 5 internal pixels. Chrome verified the gesture extremes, planted feet, rest pose, and portrait bounds.
+
+- Lesson 2 now uses a fixed stance and repeatable clear, live charge and release countdown, separate power and quality, and a replayable unscored AI demonstration. Verified in Chrome and tested release offsets of ±4 simulation ticks at 120 Hz.
+- Replaced the stationary feed in lesson 2 with alternating diagonal approaches to both rear corners. Restored manual movement and added AI footwork, stopping and return. Verified two consecutive unscored 100% demonstrations in Chrome.
+
+## Evening Court Preview
+
+- The development route `/arena-preview` plays one repeatable AI rally with Renderer V2 and the match camera. It ends with a near-player smash landing in bounds. Replay restarts from the same serve.
+- The prototype adds a night hall with cool stands, warm floor lighting, and a short contact accent. The `?baseline` view plays the same point on the tournament court.
+- Chrome verified the three contacts, landing, automatic camera zoom, replay, and mobile canvas fit. Type checking, the production build, and all 136 renderer tests passed.
+
+## Evening Court in Matches
+
+- Match setup offers a saved court choice for play against AI, local two-player, and AI versus AI. The evening court requests V2 for its two athletes and uses the existing classic fallback when WebGL2 is unavailable.
+- The match and preview share the evening arena, lighting and smash effects. Court lighting follows world coordinates on desktop and in portrait.
+- Chrome verified a human keyboard serve, movement, pause/resume, scoring, switching courts, persisted selection, portrait resize, and WebGL2 fallback. Two-player setup was exercised with a simulated connected gamepad. Production build passed, with 568 tests passed and four skipped.
+
+## 3D Skeleton Lab
+
+- The development route `/skeleton-lab` displays an independent standing skeleton with metre-based joints, a floor grid, and an orthographic orbit camera. Shoulder joints are attachment points for the next iteration.
+- Chrome verified the three presets, mouse and touch drag, keyboard orbit, fixed joint positions, and portrait fit. The production build passed, with 574 tests passed and four skipped.
+- Added mirrored shoulder–elbow–wrist–hand chains in the standing pose, with compact hand outlines. Chrome verified the arm positions and all three camera presets.
+- Detailed both hands with mirrored finger chains. The thumb has two phalanges and the other digits have three each, with greater resting flexion toward the little finger. Chrome verified the hierarchy, symmetry, resting flexion, and camera controls.
+- Added a three-second hand animation that curls both sets of fingers into fists and returns them to rest. The wrists, palms, arms, and body stay fixed, and each animated segment keeps its length. Chrome verified the full loop, pause and resume, reduced motion, and the camera presets.
+- Added an elbow animation with both forearms rotating up to 80° from their resting angle. The shoulders, elbows, torso, and legs stay fixed. The animation menu switches between elbow flexion and the existing fist cycle. Chrome verified the full loop, rigid wrist and finger motion during elbow flexion, pause, and switching modes.
+- Added a shoulder animation that raises both arms sideways to shoulder height and lowers them to rest. Elbow, wrist, and finger angles stay fixed throughout the lift. The elbow and fist cycles remain selectable. Chrome verified the full loop, fixed torso and legs, rigid arm movement, camera presets, and playback controls.
+- Added the default combined animation. The arms lift sideways, the elbows bend, and the fingers close, then the three motions ease back to rest in reverse order. Chrome verified the full loop, fixed torso and legs, bone lengths, pause, camera presets, and all three individual modes.
+- Added a separate shallow squat cycle. The pelvis lowers 8.5 cm and the knees bend while the ankles, heels, and toes stay fixed. The upper body leans slightly forward with the arms relaxed at the sides. Chrome verified the full loop, fixed feet, constant leg lengths, pause, mode switching, and the previous arm animations.
+- Added a squat-with-arms mode that synchronizes the shallow squat with the existing shoulder lift, elbow flexion, and fist cycle. Chrome verified the planted feet, exact return to rest, mode switching, and mobile playback.
+- Added a forward step mode. The pelvis shifts toward the planted left foot, the right foot lifts and lands 30 cm forward, then returns to its starting point. The arms stay relaxed. Chrome verified fixed foot contact, leg lengths through the cycle, exact pose reset, mobile playback, and the previous squat modes.
+- Added a badminton racket with a handle, shaft, and string bed mounted to the right palm. The right fingers retain a grip while animating. Chrome verified the mount in all seven modes and three camera presets, and rechecked the step cycle.
+- Set the lowered right hand to a basic forehand V-grip. The string bed sits nearly upright, the index leads toward the shaft, and the thumb approaches the opposite side of the handle. Chrome verified the grip geometry and racket mount in all seven modes.
+- Added a separate forehand rehearsal without a shuttle. The right arm takes the racket back, extends and rotates forward, then follows through and returns to the starting grip and stance. The feet stay planted. Chrome verified the racket path, pause, recovery, mode switching, and the previous racket animations.
+- Reworked the forehand rehearsal into a compact drive based on BWF's preparation, backswing, contact and recovery sequence. It now starts with the racket in front, sets the wrist on the backswing, squares the string bed through implied contact and plants the right foot just after that point. Chrome verified the shorter follow-through, forward-facing strings, support-foot contact, exact recovery, and prior modes.
+- Used [Lee and Kim (2024), Fig. 2](https://commons.nmu.edu/isbs/vol42/iss1/91/) to couple axial shoulder rotation and forearm pronation from peak external rotation to contact. The rig uses the trained-group mean ranges (91.6° and 24.9°) with an eased in-phase approximation. The figure plots angle against angle, so the existing animation clock supplies timing.
+- Added a static badminton ready stance with a wider staggered base, flexed knees, forward torso lean, and the racket raised in front. It is selectable alongside the animations and can be inspected with all camera controls. Chrome verified the stance geometry, grounded feet, mode switching, and mobile layout.
+- Adjusted the ready stance so the racket wrist sits slightly farther to the player's right while the racket remains raised in front. Chrome checked the wrist and racket offsets in world coordinates and verified the camera presets and forehand playback.
+- The forehand cycle now starts and settles in the same stance as the static ready mode. The forehand step is relative to the ready footholds, and the knees rise slightly through contact before settling again. Chrome verified exact pose and racket matching at both ends, planted support, the Figure 2 coupling, and other mode resets.
+- Aligned the racket's string-bed normal with the player's forward direction at forehand contact. The correction eases in and out at the wrist and rotates the hand and racket together. Chrome verified the exact face orientation, grip, and return to the ready stance.
+- Added a shuttle to the forehand mode. It approaches the center of the strings sampled at the actual contact frame, turns over, and departs straight along the player's forward axis. Chrome verified the exact cork-to-string contact, straight departure, pause and reset, and the absence of the shuttle in other modes.
+- Added a backhand drive with a thumb grip, raised bent elbow and pronated forearm in preparation, then elbow extension, supination and a left-foot step. The stroke returns to the shared ready stance. Technique reference: BWF Shuttle Time, Backhand Drive, p. 62. Chrome verified the grip, joint lengths, exact shuttle contact, straight departure, and forehand regression.
+- Added an alternating forehand/backhand mode that reuses both drives and holds the shared ready stance between feeds. A kinematics check found a brief forehand racket retreat before impact, so face alignment now starts earlier. Chrome verified both contacts, forward racket travel, elbow extension, opposite forearm rotation, fixed arm segment lengths, exact ready poses, and the standalone modes.

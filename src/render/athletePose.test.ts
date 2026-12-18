@@ -202,6 +202,69 @@ describe.each([1, -1] as const)('jump smash on side %i', side => {
 });
 
 describe.each([1, -1] as const)('rear court rotation on side %i', side => {
+  it.each(['side', 'under'] as const)('keeps a held high shot ready overhead with a %s forecast in the right corner', stroke => {
+    const p = createPlayer(side);
+    p.pos = p.prevPos = { x: 1.4 * side, y: 5.3 * side };
+    const model = new AthletePose();
+    const point = v3(0.82 * side, 4.9 * side, stroke === 'under' ? 0.5 : 1.35);
+    p.swing = { ...newSwing('high'), stroke, forehand: false };
+    for (let tick = 0; tick <= 42; tick++) {
+      p.time = p.swing.t = tick / 120;
+      p.swing.power = Math.min(1, p.time / 0.5);
+      const pose = model.sample(p, 1, point, false, null, null, { point, seconds: 0.04 });
+      if (tick === 42) {
+        expect(pose.chestYaw).toBeLessThan(-0.3);
+        expect(pose.racketHead.z).toBeGreaterThan(1.65);
+      }
+    }
+
+    p.time += 1 / 120;
+    const hit = { point, stroke, shot: 'lift' as const, age: 0, forehand: false };
+    expect(model.sample(p, 1, point, false, hit, null).racketHead).toEqual(point);
+  });
+
+  it.each([1, -1])('uses the overhead backhand stance only in the left corner (corner %i)', corner => {
+    const p = createPlayer(side);
+    p.pos = { x: corner * 1.3 * side, y: 4.25 * side };
+    p.prevPos = { ...p.pos };
+    p.vel.y = 1.8 * side;
+    const model = new AthletePose();
+    const move = { ...emptyInput(), move: { x: 0, y: side } };
+    // Both shuttles are left of the player. Only the second is in the left half of the court.
+    const x = p.pos.x - 0.52 * side;
+    let prepYaw = 0;
+    for (let tick = 0; tick < 60; tick++) {
+      stepPlayer(p, move, { autoReturn: false });
+      if (tick >= 24) p.swing = { ...newSwing('high'), stroke: 'overhead', forehand: false, t: (tick - 24) / 120 };
+      const shuttle = v3(x, (p.pos.y * side - 0.25 - (59 - tick) * 0.095) * side, 2.18);
+      const hit = tick === 59 ? { point: shuttle, shot: 'clear' as const, age: 0, forehand: false } : null;
+      const pose = model.sample(p, 1, shuttle, false, hit, null);
+      if (tick === 56) prepYaw = pose.chestYaw;
+      if (hit) expect(pose.racketHead).toEqual(shuttle);
+    }
+    if (corner > 0) expect(prepYaw).toBeLessThan(-0.3);
+    else expect(prepYaw).toBeGreaterThan(1.2);
+  });
+
+  it('unwinds a rear backhand if the player gets set before contact', () => {
+    const p = createPlayer(side);
+    p.pos = { x: -1.3 * side, y: 4.25 * side };
+    p.prevPos = { ...p.pos };
+    p.vel.y = 1.8 * side;
+    const model = new AthletePose();
+    const move = { ...emptyInput(), move: { x: 0, y: side } };
+    for (let tick = 0; tick <= 138; tick++) {
+      stepPlayer(p, tick < 60 ? move : emptyInput(), { autoReturn: false });
+      if (tick >= 24) p.swing = { ...newSwing('high'), stroke: 'overhead', forehand: false, t: (tick - 24) / 120 };
+      const shuttle = v3(-1.82 * side, p.pos.y - 0.25 * side - side * (138 - tick) * 0.035, 2.18);
+      const hit = tick === 138 ? { point: shuttle, shot: 'clear' as const, age: 0, forehand: false } : null;
+      const pose = model.sample(p, 1, shuttle, false, hit, null);
+      if (tick === 56) expect(pose.chestYaw).toBeGreaterThan(1.2);
+      if (tick === 137) expect(pose.chestYaw).toBeLessThan(-0.3);
+      if (hit) expect(pose.racketHead).toEqual(shuttle);
+    }
+  });
+
   it.each([-1, 1])('keeps hips and shoulders together during a scissor jump into corner %i', corner => {
     for (const forehand of [true, false]) {
       const p = createPlayer(side);

@@ -3,24 +3,28 @@ import { COURT, NET, netHeightAt } from '../sim/constants';
 import { createHall } from './hall';
 import { COLORS, groundQuad, pxPerMeter, toScreen } from './view';
 
+export type MatchCourt = 'standard' | 'evening';
+
 /** Статичний корт у перспективі: фон, підлога, лінії. Сітка — окремо (вона в сортуванні глибини). */
-export function createCourt(): Container {
+export function createCourt(look?: { hall: Container; surface: Container; floor: number; stripe: number; line: number }): Container {
   const c = new Container();
-  const g = new Graphics();
+  const floor = new Graphics();
 
   // Спортзал (трибуни, зона розминки, освітлення) — під кортом.
-  c.addChild(createHall());
+  c.addChild(look?.hall ?? createHall(), floor);
 
   const hw = COURT.doublesHalfWidth;
   const hl = COURT.halfLength;
   const pad = 0.6;
-  groundQuad(g, -hw - pad, -hl - pad, hw + pad, hl + pad).fill(COLORS.floor);
+  groundQuad(floor, -hw - pad, -hl - pad, hw + pad, hl + pad).fill(look?.floor ?? COLORS.floor);
 
   // Смуги покриття поперек корту — дають відчуття глибини.
   for (let y = -hl - pad; y < hl + pad; y += 0.6) {
-    groundQuad(g, -hw - pad, y, hw + pad, Math.min(y + 0.3, hl + pad)).fill(COLORS.floorDark);
+    groundQuad(floor, -hw - pad, y, hw + pad, Math.min(y + 0.3, hl + pad)).fill(look?.stripe ?? COLORS.floorDark);
   }
 
+  const g = look ? new Graphics() : floor;
+  if (look) c.addChild(look.surface, g);
   // Тінь від сітки й стійок на підлозі (світло згори, трохи від камери).
   groundQuad(g, -NET.postX, -0.06, NET.postX, 0.1).fill({ color: COLORS.shadow, alpha: 0.28 });
 
@@ -29,7 +33,7 @@ export function createCourt(): Container {
     const b = toScreen(x1, y1);
     g.moveTo(Math.round(a.x) + 0.5, Math.round(a.y) + 0.5)
       .lineTo(Math.round(b.x) + 0.5, Math.round(b.y) + 0.5)
-      .stroke({ color: COLORS.line, width: 1, pixelLine: true });
+      .stroke({ color: look?.line ?? COLORS.line, width: 1, pixelLine: true });
   };
 
   const sw = COURT.singlesHalfWidth;
@@ -53,7 +57,6 @@ export function createCourt(): Container {
   line(-hw, -ls, hw, -ls);
   line(-hw, ls, hw, ls);
 
-  c.addChild(g);
   return c;
 }
 

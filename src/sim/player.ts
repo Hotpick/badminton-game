@@ -33,6 +33,8 @@ export interface PlayerState {
   loaded: number;
   /** 0..1 — стійкість. Падає від випадів, різкого гальмування, приземлень. Впливатиме на якість удару. */
   balance: number;
+  /** 0..1 — накопичена втома. null у режимах без витривалості. */
+  fatigue: number | null;
   footwork: Footwork;
   /** Час (с симуляції) останнього приземлення після split-step. */
   lastSplitLand: number | null;
@@ -83,6 +85,23 @@ export const SHOT_RECOVERY = {
   accel: 0.35,
 } as const;
 
+export const STAMINA = {
+  lungeCost: 0.16,
+  lungeRunUpCost: 0.08,
+  jumpCost: 0.08,
+  jumpRunUpCost: 0.06,
+  jumpSmashCost: 0.14,
+  fatigueThreshold: 0.47,
+  maxAccelLoss: 0.25,
+  recoveryPerSecond: 0.065,
+  recoveryMaxSpeed: 2.5,
+  fatigueRetainedBetweenPoints: 0.65,
+} as const;
+
+export function spendStamina(p: PlayerState, cost: number): void {
+  if (p.fatigue !== null) p.fatigue = Math.min(1, p.fatigue + cost);
+}
+
 export interface Assist {
   /** Повертатися в базову позицію, коли немає вводу. */
   autoReturn: boolean;
@@ -129,7 +148,7 @@ export const PLAYER = {
   lungeLowZ: 0.05,
 } as const;
 
-export function createPlayer(side: Side): PlayerState {
+export function createPlayer(side: Side, stamina = false): PlayerState {
   const y = side * PLAYER.baseDepth;
   return {
     side,
@@ -145,6 +164,7 @@ export function createPlayer(side: Side): PlayerState {
     lungeDir: { x: 0, y: -side },
     loaded: 0,
     balance: 1,
+    fatigue: stamina ? 0 : null,
     footwork: 'idle',
     lastSplitLand: null,
     time: 0,
@@ -207,6 +227,8 @@ export function requestSplit(p: PlayerState): boolean {
 export function startLunge(p: PlayerState, dir: { x: number; y: number }): void {
   p.lungeDir = dir;
   const along = p.vel.x * dir.x + p.vel.y * dir.y;
+  const runUp = Math.min(1, Math.max(0, along) / PLAYER.speedForward);
+  spendStamina(p, STAMINA.lungeCost + STAMINA.lungeRunUpCost * runUp);
   const speed = Math.max(along, 0) * 0.5 + PLAYER.lungeSpeed;
   p.vel = { x: dir.x * speed, y: dir.y * speed };
   p.balance = Math.max(0, p.balance - 0.35);
@@ -217,6 +239,8 @@ export function startLunge(p: PlayerState, dir: { x: number; y: number }): void 
 
 /** Кнопка стрибка (Shift/LT): стрибок на місці або з розбігу (scissor/jump smash). Випад — з кнопки удару. */
 function jump(p: PlayerState): void {
+  const runUp = Math.min(1, Math.hypot(p.vel.x, p.vel.y) / PLAYER.speedForward);
+  spendStamina(p, STAMINA.jumpCost + STAMINA.jumpRunUpCost * runUp);
   p.vz = PLAYER.jumpVz;
   p.vel = { x: p.vel.x * 0.9, y: p.vel.y * 0.9 };
   setMode(p, 'jump');
@@ -229,14 +253,15 @@ function scriptedLunge(p: PlayerState, input: PlayerInput): void {
   if (mag > 0.5) startLunge(p, { x: m.x / mag, y: m.y / mag });
 }
 
-function approach(p: PlayerState, target: { x: number; y: number }, accel: number, brake: number, dt: number): void {
+function approach(p: PlayerState, target: { x: number; y: number }, accel: number, brake: number, dt: number, firstStepFactor = 1): void {
   const dvx = target.x - p.vel.x;
   const dvy = target.y - p.vel.y;
   const dv = Math.hypot(dvx, dvy);
   if (dv < 1e-9) return;
   // Розгін — якщо ціль у напрямку поточного руху і швидша; інакше — гальмування/зміна напрямку.
   const speeding = target.x * p.vel.x + target.y * p.vel.y > 0 && Math.hypot(target.x, target.y) >= Math.hypot(p.vel.x, p.vel.y);
-  const limit = (speeding ? accel : brake) * dt;
+  const starting = p.vel.x === 0 && p.vel.y === 0;
+  const limit = (speeding ? accel : brake) * (speeding || starting ? firstStepFactor : 1) * dt;
   const k = Math.min(1, limit / dv);
   p.vel.x += dvx * k;
   p.vel.y += dvy * k;
@@ -244,7 +269,7 @@ function approach(p: PlayerState, target: { x: number; y: number }, accel: numbe
   if (!speeding && Math.hypot(p.vel.x, p.vel.y) > 3) p.balance = Math.max(0, p.balance - 0.5 * dt);
 }
 
-export function stepPlayer(p: PlayerState, input: PlayerInput, assist: Assist, dt: number = SIM_DT): void {
+export function stepPlayer(p: PlayerState, input: PlayerInput, assist: Assist, dt: number = SIM_DT, recoverStamina = true): void {
   p.prevPos = { ...p.pos };
   p.prevZ = p.z;
   p.time += dt;
@@ -282,8 +307,10 @@ export function stepPlayer(p: PlayerState, input: PlayerInput, assist: Assist, d
       const recovering = p.mode === 'recover' ? 0.35 : 1;
       const slow = Math.min(recovering, afterShot) * swingMoveFactor(p.swing);
       const accel = (p.loaded > 0 ? PLAYER.accelLoaded : PLAYER.accel) * slow;
+      const fatigue = p.mode === 'recover' ? p.fatigue ?? 0 : 0;
+      const firstStepLoss = STAMINA.maxAccelLoss * Math.max(0, fatigue - STAMINA.fatigueThreshold) / (1 - STAMINA.fatigueThreshold);
       // Заряд гальмує розгін, але не гальма: гравець, що заряджає, стає, а не ковзає.
-      approach(p, target, accel, PLAYER.brake * recovering, dt);
+      approach(p, target, accel, PLAYER.brake * recovering, dt, 1 - firstStepLoss);
       if (p.mode === 'recover' && p.modeTime >= p.modeDuration) setMode(p, 'ground');
       break;
     }
@@ -333,6 +360,9 @@ export function stepPlayer(p: PlayerState, input: PlayerInput, assist: Assist, d
   if (p.mode === 'ground' || p.mode === 'recover') {
     const aiming = p.swing?.phase === 'swing';
     p.settled = Math.hypot(p.vel.x, p.vel.y) < (aiming ? READY.swingSpeed : READY.slowSpeed) ? p.settled + dt : 0;
+  }
+  if (recoverStamina && p.fatigue !== null && p.mode === 'ground' && Math.hypot(p.vel.x, p.vel.y) <= STAMINA.recoveryMaxSpeed) {
+    p.fatigue = Math.max(0, p.fatigue - STAMINA.recoveryPerSecond * dt);
   }
 
   p.footwork = classify(p);

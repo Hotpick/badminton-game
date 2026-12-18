@@ -84,9 +84,18 @@ gets the same boost, whatever the timing.
 **Jump** (Shift). Rises about 0.45 m (about 0.6 s in the air) and keeps 90% of the run-up speed.
 Landing costs 0.15 balance, or 0.30 if moving faster than 2.5 m/s, then a 0.15 s recovery.
 An overhead power shot hit in the air becomes a *jump smash*.
+At full charge and ideal contact it launches at up to 122 m/s (95 m/s from the ground).
+Higher contact also lets it take a steeper path to the opposing court.
 
 **Balance**, from 0 to 1. Lunges cost 0.35, landings and hard braking cost some too. It comes back at
 0.9 per second while standing. It scales shot quality (§6).
+
+**Stamina (match prototype).** Lunges and jumps from a run-up cost more than ones from rest.
+A jump smash adds fatigue at contact. Other strokes use the cost of the movement leading into
+them. Above the fatigue threshold,
+the push-off out of a lunge or jump landing loses up to 25% of its usual acceleration during
+recovery. Fatigue drops during slower grounded movement in a rally. At the next serve, 65% of
+the previous fatigue carries over. A new match starts fresh.
 
 **Readiness** (`readiness`, `READY`), from 0 to 1: how long the player has already been standing
 (speed below 1 m/s), reaching 1 after 0.25 s. Running resets it to 0. In the air (split-step, jump)

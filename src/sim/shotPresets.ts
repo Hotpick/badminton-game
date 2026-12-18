@@ -45,7 +45,7 @@ export const SHOT_PRESETS: ShotPreset[] = [
   { id: 'smash', key: '5', group: OH, name: 'Smash', contactZ: 2.7, fromDepth: 4.5, targetDepth: 4.6, targetX: 2.2, solve: { kind: 'speed', mps: 85 } },
   { id: 'smash-half', key: 'y', group: OH, name: 'Half smash', contactZ: 2.6, fromDepth: 4.5, targetDepth: 4.9, targetX: 2.0, solve: { kind: 'speed', mps: 62 } },
   { id: 'smash-stick', key: 'i', group: OH, name: 'Stick smash', contactZ: 2.55, fromDepth: 4.0, targetDepth: 4.7, targetX: -2.0, solve: { kind: 'speed', mps: 64 } },
-  { id: 'smash-jump', key: '6', group: OH, name: 'Jump smash', contactZ: 3.2, fromDepth: 4.5, targetDepth: 3.9, targetX: -2.2, solve: { kind: 'speed', mps: 105 } },
+  { id: 'smash-jump', key: '6', group: OH, name: 'Jump smash', contactZ: 3.2, fromDepth: 4.5, targetDepth: 3.9, targetX: -2.2, solve: { kind: 'speed', mps: 122 } },
   { id: 'bh-clear', key: 'o', group: BH, name: 'Backhand clear', contactZ: 2.4, fromDepth: 5.8, fromX: -1.8, targetDepth: 5.8, targetX: -1.8, solve: { kind: 'apex', m: 6.5 } },
   { id: 'bh-drop', key: 's', group: BH, name: 'Backhand drop', contactZ: 2.4, fromDepth: 5.8, fromX: -1.8, targetDepth: 1.3, targetX: -1.6, solve: { kind: 'netClearance', m: 0.25 } },
   { id: 'drive', key: '7', group: MID, name: 'Drive', contactZ: 1.5, fromDepth: 3.0, targetDepth: 4.5, targetX: 2.3, solve: { kind: 'netClearance', m: 0.12 } },

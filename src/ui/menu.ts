@@ -190,6 +190,7 @@ export class Menu {
         return [
           this.levelOption('Суперник', this.aiLevel, (l) => (this.aiLevel = l)),
           this.scoringOption(),
+          this.courtOption(),
           { kind: 'action', label: 'Почати матч', primary: true, focus: true, hint: 'AI грає без асистів, тими самими кнопками, що й ти', act: () => this.pick({ kind: 'match-ai', system: this.system, level: this.aiLevel }) },
           this.backItem(),
         ];
@@ -197,6 +198,7 @@ export class Menu {
         const pads = connectedPads();
         return [
           this.scoringOption(),
+          this.courtOption(),
           {
             kind: 'action',
             label: 'Почати матч',
@@ -220,6 +222,7 @@ export class Menu {
           this.levelOption('AI знизу', this.aiLevelP1, (l) => (this.aiLevelP1 = l)),
           this.levelOption('AI зверху', this.aiLevel, (l) => (this.aiLevel = l)),
           this.scoringOption(),
+          this.courtOption(),
           { kind: 'action', label: 'Почати', primary: true, focus: true, act: () => this.pick({ kind: 'ai-vs-ai', system: this.system, p1: this.aiLevelP1, p2: this.aiLevel }) },
           this.backItem(),
         ];
@@ -404,7 +407,7 @@ export class Menu {
       },
       { kind: 'action', label: 'AI проти AI', sub: true, hint: 'Матч двох AI — подивитися, як грають рівні', act: () => this.go('ai-vs-ai') },
       { kind: 'action', label: 'Практика', sub: true, hint: 'Тренування ударів і лабораторія', act: () => this.go('practice') },
-      { kind: 'action', label: 'Налаштування', sub: true, hint: 'Асисти для кожного гравця, керування, графіка', act: () => this.go('settings') },
+      { kind: 'action', label: 'Налаштування', sub: true, hint: 'Матч, асисти, керування й графіка', act: () => this.go('settings') },
     ];
   }
 
@@ -424,6 +427,17 @@ export class Menu {
 
   private backItem(): Item {
     return { kind: 'action', label: '← Назад', act: () => this.back() };
+  }
+
+  private courtOption(): Item {
+    const evening = this.settings.matchCourt === 'evening';
+    return {
+      kind: 'option',
+      label: 'Корт',
+      value: evening ? 'Вечірній (V2)' : 'Турнірний',
+      hint: evening ? 'Вечірнє освітлення й рендер V2. Без WebGL2 працює класичний рендер.' : 'Стандартний турнірний зал',
+      step: () => this.toggle(() => { this.settings.matchCourt = evening ? 'standard' : 'evening'; }),
+    };
   }
 
   private settingsItems(): Item[] {
@@ -448,6 +462,8 @@ export class Menu {
     };
     const v2 = this.settings.renderer === 'v2';
     return [
+      { kind: 'head', label: 'Матч' },
+      flip('Витривалість', () => this.settings.stamina, (b) => (this.settings.stamina = b), 'Розбіг і стрибковий смеш підвищують витрати. Запас видно біля рахунку.'),
       ...player(0),
       ...player(1),
       {

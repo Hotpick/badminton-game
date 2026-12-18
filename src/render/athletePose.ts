@@ -1,7 +1,7 @@
 import { GRAVITY, SIM_DT } from '../sim/constants';
-import { PLAYER, playerBounds, type PlayerState } from '../sim/player';
+import { PLAYER, READY, playerBounds, type PlayerState } from '../sim/player';
 import { type ShotType, strokeFor } from '../sim/shots';
-import { SWING, type Swing } from '../sim/swing';
+import { SWING, type Stroke, type Swing } from '../sim/swing';
 import { len, lerp, v3, type Vec3 } from '../sim/vec3';
 import type { Interception } from './interception';
 
@@ -19,7 +19,7 @@ export interface Pose {
   gazeX: number; gazeZ: number; chestYaw: number; toeL: number; toeR: number; heel: number; leadToeLift: number;
 }
 
-type Hit = { point: Vec3; shot: ShotType; age: number; forehand: boolean };
+type Hit = { point: Vec3; shot: ShotType; age: number; forehand: boolean; stroke?: Stroke };
 type Reaction = { won: boolean; age: number };
 type Offset = [right: number, forward: number, up: number];
 
@@ -324,22 +324,27 @@ export class AthletePose {
     const waiting = this.incoming || p.swing?.phase === 'charge' || p.swing?.phase === 'swing';
     const rear = smooth(4.3, 5.1, base.y * p.side) * (p.swing?.stroke === 'under' ? 0 : 1)
       * (waiting ? 1 : 0) * (1 - smooth(-0.2, -0.75, direction.y * p.side) * moving);
-    // Справжній бекхенд у задньому куті: волан далеко ліворуч від корпусу, а гравець ще відходить
+    // Справжній бекхенд у лівому задньому куті: волан ліворуч від корпусу, а гравець ще відходить
     // до нього від сітки — запізнився, через голову не встигає. Тоді спиною до сітки, права нога до кута.
-    // Хто встиг стати під волан і стоїть, б'є «через голову». Відхід фіксується з початком замаху:
-    // під час замаху лише зростає, без замаху за ~0.25 с згасає.
+    // Хто встиг стати під волан, б'є «через голову». Після відходу лишаємо короткий час
+    // на гальмування, навіть якщо гравець уже почав замах.
     const chaseNow = retreat * smooth(0.5, 1.4, motion);
-    const committed = !!(hit || p.swing);
-    if (reset) this.chase = committed ? 0 : chaseNow;
+    if (reset) this.chase = hit || p.swing ? 0 : chaseNow;
     else if (dt > 0) {
       if (chaseNow > this.chase) this.chase += (chaseNow - this.chase) * (1 - Math.exp(-14 * dt));
-      else if (!committed) this.chase += (chaseNow - this.chase) * (1 - Math.exp(-4 * dt));
+      else this.chase += (chaseNow - this.chase) * (1 - Math.exp(-4 * dt));
     }
     const backhandSide = hit ? !hit.forehand : p.swing ? !p.swing.forehand : true;
     const crossNow = hit ? (hit.point.x - base.x) * p.side : this.cross;
+    const contactPoint = hit?.point ?? interception?.point;
+    const courtX = contactPoint ? contactPoint.x * p.side : base.x * p.side + crossNow;
+    const leftCourt = smooth(0, -0.25, courtX);
+    // Якщо гравець устиг поставити ноги, попередній відхід уже не диктує замах.
+    const arriving = smooth(READY.time, READY.time * 0.5, p.settled);
+    const recentRetreat = smooth(0.3, 0.7, this.chase);
     const backGoal = p.mode === 'ground' && backhandSide && p.swing?.stroke !== 'under'
-      ? smooth(4.0, 4.6, base.y * p.side) * smooth(-0.38, -0.46, crossNow) * smooth(0.3, 0.7, this.chase) : 0;
-    this.back += (backGoal - this.back) * (reset ? 1 : 1 - Math.exp(-10 * Math.max(0, dt)));
+      ? smooth(4.0, 4.6, base.y * p.side) * smooth(-0.38, -0.46, crossNow) * recentRetreat : 0;
+    this.back += (leftCourt * arriving * backGoal - this.back) * (reset ? 1 : 1 - Math.exp(-10 * Math.max(0, dt)));
     const back = this.back;
     const desired = p.mode === 'ground' ? -Math.max(retreat, 0.85 * rear) * (1 - back) + 0.95 * back : 0;
     const rate = p.mode === 'jump' ? 5 : 12;
@@ -411,16 +416,26 @@ export class AthletePose {
     if (hit && (hit.age >= 0.45 || hit.age < 0)) hit = null;
     const sw = p.swing;
     if (sw?.phase === 'charge' && hit && hit.age > 0) hit = null;
-    const shot = hit?.shot ?? anticipate(sw, serving, Math.abs(base.y) < 2.3, jump > 0);
+    // У правій задній зоні нерухомий гравець тримає ракетку вгорі, поки кнопку
+    // високого удару затиснуто. Низький прогноз веде кисть до волана після відпуску.
+    const waitingClear = !hit && !serving && sw?.family === 'high' && sw.phase === 'charge'
+      && sw.swingAt === null && sw.stroke !== 'overhead' && p.mode === 'ground'
+      && p.settled >= READY.time && base.x * p.side > 0 && base.y * p.side >= 4.6;
+    if (waitingClear) interception = null;
+    const shot = hit?.shot ?? (waitingClear ? 'clear' : anticipate(sw, serving, Math.abs(base.y) < 2.3, jump > 0));
     const spec = FINISH[shot];
     const serve = shot.startsWith('serve-');
-    const stroke = hit ? strokeFor(hit.point.z, base.z) : sw?.stroke ?? (jump ? 'overhead' : 'side');
+    const stroke = hit ? hit.stroke ?? strokeFor(hit.point.z, base.z)
+      : waitingClear ? 'overhead' : sw?.stroke ?? (jump ? 'overhead' : 'side');
     const high = !serve && stroke === 'overhead';
     const low = !serve && stroke === 'under';
     // Над головою з лівого боку б'ємо «через голову»: тіло боком, ліва нога попереду,
     // як у форхенді. Спиною до сітки — лише справжній бекхенд у задньому куті (`back`).
-    const fore = (high && back < 0.5) || (hit?.forehand ?? sw?.forehand ?? true);
+    // Таз виходить із розвороту плавно, але замах у правому куті одразу ведемо як форхенд.
+    const backArm = Math.min(back, leftCourt, arriving, recentRetreat);
+    const fore = (high && backArm < 0.5) || (hit?.forehand ?? sw?.forehand ?? true);
     const sign = fore ? 1 : -1;
+    const sideForehand = !serve && stroke === 'side' && fore;
     const delay = sw?.deception ? SWING.deceptionDelay : 0;
     const swingTime = sw?.phase === 'swing' ? sw.t - delay : 0;
     // Вікно контакту відкривається вже на наступному кроці після відпуску.
@@ -445,7 +460,7 @@ export class AthletePose {
     const load = hit ? 1 : sw?.phase === 'charge' ? Math.max(release, smooth(0, 0.125 + 0.1 * gentle, sw.t)) : sw ? 1 : air * 0.88;
     const action = (serving ? 1 : load) * (1 - recover);
     // Вага overhead-підготовки для замаху, тип якого ще не визначено.
-    const lift = high || low || serve ? 0 : this.overhead;
+    const lift = high || low || serve || (sideForehand && (hit || interception)) ? 0 : this.overhead;
     const coil = (spec.coil + Math.max(0, FINISH.clear.coil - spec.coil) * lift)
       * (sw?.phase === 'charge' ? 0.78 + 0.22 * sw.power : 1);
     const prep = action * (1 - release);
@@ -879,13 +894,16 @@ export class AthletePose {
       cock = local(-0.87, -0.11 - coil, -0.48);
     } else if (high) {
       wind = fore ? local(0.117 + 0.032 * coil, -0.235 * coil, 0.19 + 0.148 * coil) : local(-0.354, 0.235, 0.12);
-      cock = fore ? local(-0.32, -0.91, -0.26 * coil) : local(-0.79, -0.38, -0.43);
-    } else if (low || serve || shot === 'lift') {
+      cock = waitingClear ? local(0.25, -0.65, 0.72)
+        : fore ? local(-0.32, -0.91, -0.26 * coil) : local(-0.79, -0.38, -0.43);
+    } else if (low || serve) {
       wind = fore ? local(0.245, -0.41 * coil, -0.436) : local(-0.445, 0.232, -0.32);
       cock = local(0.54 * sign, -0.85 * coil, -0.58);
     } else {
-      wind = fore ? local(0.234 + 0.247 * coil, 0.26 - 0.66 * coil, -0.18) : local(-0.38, 0.31, -0.14);
-      cock = local(0.68 * sign, -0.9 * coil, 0.67);
+      // Outside the right shoulder, a block keeps the hand in front.
+      // A drive draws it farther back before the shoulder turns into the shuttle.
+      wind = fore ? local(0.25 + 0.23 * coil, 0.27 - 0.69 * coil, -0.17) : local(-0.38, 0.31, -0.14);
+      cock = fore ? local(0.59 + 0.2 * coil, -1.02 * coil, 0.68 - 0.34 * coil) : local(-0.68, -0.9 * coil, 0.67);
       if (lift > 0) {
         wind = lerp(wind, fore ? local(0.117 + 0.032 * coil, -0.235 * coil, 0.19 + 0.148 * coil) : local(-0.354, 0.235, 0.12), lift);
         cock = lerp(cock, fore ? local(-0.32, -0.91, -0.26 * coil) : local(-0.79, -0.38, -0.43), lift);
@@ -897,9 +915,9 @@ export class AthletePose {
     const chestRight = local(Math.cos(chestYaw), Math.sin(chestYaw));
     const chestFront = local(-Math.sin(chestYaw), Math.cos(chestYaw));
     const bodyFrame = (r: number, f: number, u: number) => add(add(scale(chestRight, r), chestFront, f), v3(0, 0, u));
-    if (back > 0 && !serve) {
-      wind = lerp(wind, bodyFrame(-0.19, 0.1, 0.41), back);
-      cock = lerp(cock, bodyFrame(-0.2, -0.3, -0.9), back);
+    if (backArm > 0 && !serve && !sideForehand) {
+      wind = lerp(wind, bodyFrame(-0.19, 0.1, 0.41), backArm);
+      cock = lerp(cock, bodyFrame(-0.2, -0.3, -0.9), backArm);
     }
     // Короткі удари (сітка, коротка подача, блок, підставка): ракетка готується рано й близько
     // за точкою контакту, тож сам удар — короткий контрольований рух без зайвого замаху.
@@ -952,11 +970,11 @@ export class AthletePose {
     shaft = lerp(shaft, local(0.24, 0.25, -0.93), loss);
     const targetHand = add(shR, limit(grip, ARM));
     let elbowPole = lerp(local(0.79, -0.45, -1), local(0.95, -0.71, 0.09), high ? prep : lift * prep);
-    elbowPole = lerp(elbowPole, bodyFrame(0.3, 0.6, 0.7), back * prep);
+    elbowPole = lerp(elbowPole, bodyFrame(0.3, 0.6, 0.7), backArm * prep);
     let targetElbow = joint(shR, targetHand, elbowPole, 0.325, 0.348);
     // Лікоть веде удар: ще в замаху плече виходить у положення контакту, а передпліччя
     // з ракеткою лишається позаду й наздоганяє його на розгоні. У бекхенді це головне джерело руху.
-    const elbowLead = aimed && !hit ? (0.32 * Number(high) * (1 - back) + 0.7 * back) * (1 - compact) * action * (1 - follow) : 0;
+    const elbowLead = aimed && !hit ? (0.32 * Number(high) * (1 - backArm) + 0.7 * backArm) * (1 - compact) * action * (1 - follow) : 0;
     if (elbowLead > 0) {
       const strikeElbow = add(shR, joint(v3(), wrist, local(0.79, -0.45, -1), 0.325, 0.348));
       targetElbow = lerp(targetElbow, strikeElbow, elbowLead);
