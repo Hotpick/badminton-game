@@ -4,7 +4,7 @@ import { playShuttleHit } from '../audio/shuttleHit';
 import { GamepadController, MergedController } from '../input/gamepad';
 import { KeyboardController } from '../input/keyboard';
 import { TouchController } from '../input/touch';
-import { Controller } from '../input/types';
+import { Controller, type PlayerInput } from '../input/types';
 import { FEED_MOTION, type Feed } from './drillFeeds';
 import { lookAhead } from '../render/cameraRig';
 import { createNet, drawNet } from '../render/court';
@@ -50,6 +50,8 @@ export interface FeedResult {
   contact: ContactEvent | null;
   /** Де впав волан. */
   landing: { x: number; y: number };
+  /** Удар зроблено з випаду. */
+  lunged: boolean;
 }
 
 const WINDUP = 0.55;
@@ -135,6 +137,11 @@ export class HitDrill implements Mode {
   }
   /** Після кожної подачі: що вийшло (навчання рахує спроби). */
   onResult: (r: FeedResult) => void = () => {};
+  /** Хто грає за гравця замість людини (показ у навчанні); null — людина. */
+  autopilot: Controller | null = null;
+  /** Що гравець «натискав» на останньому кроці (показ підсвічує ці кнопки). */
+  lastInput: PlayerInput | null = null;
+  private lunged = false;
   /** Додаткова розмітка на підлозі (позначки уроку). */
   extraOverlay: (g: Graphics) => void = () => {};
 
@@ -200,9 +207,14 @@ export class HitDrill implements Mode {
   step(): void {
     this.phaseTime += SIM_DT;
     const player = this.world.players[0];
+    // Людину опитуємо завжди, навіть коли грає показ: інакше натиск під час показу «вистрілить» пізніше.
+    const human = this.controller.poll();
     const input = this.demo
       ? demoInput(player, this.approachSpot ?? player.base, this.timeLeft)
-      : this.controller.poll();
+      : this.autopilot
+        ? this.autopilotInput()
+        : human;
+    this.lastInput = input;
     this.world.step([input, null]);
 
     for (const e of this.world.drainEvents()) {
@@ -211,6 +223,7 @@ export class HitDrill implements Mode {
         if (!this.world.serveInFlight) playShuttleHit(e.speed, e.shot);
         this.playerView.strike(this.world.players[0], e.contact, e.shot);
         this.contact = e;
+        this.lunged = this.world.players[0].mode === 'lunge';
         const t = TIMING_LABEL[e.timing];
         toast([{ text: shotCaption(e.shot, e.intended) }, { text: `${t.text}${lateTag(e.readiness)}${lowTag(e.shot, e.contact)} · ${this.timingLesson ? 'якість ' : ''}${Math.round(e.quality * 100)}% · ${Math.round(e.speed * 3.6)} км/год`, cls: lateTag(e.readiness) || lowTag(e.shot, e.contact) ? 'warn' : t.cls }]);
         this.touch?.feedback(e.timing === 'perfect', this.vibration);
@@ -294,7 +307,7 @@ export class HitDrill implements Mode {
 
   private finish(outcome: Outcome, pos: { x: number; y: number }): void {
     const split = this.serving ? 'none' : gradeSplit(this.world.players[0].lastSplitLand, this.hitTime);
-    this.last = { feed: this.currentFeed, outcome, split, contact: this.contact, landing: { x: pos.x, y: pos.y } };
+    this.last = { feed: this.currentFeed, outcome, split, contact: this.contact, landing: { x: pos.x, y: pos.y }, lunged: !!this.contact && this.lunged };
     const t = this.totals;
     t.feeds++;
     if (this.contact) {
@@ -314,6 +327,13 @@ export class HitDrill implements Mode {
     this.setPhase('result');
     this.onResult(this.last);
     this.onChange();
+  }
+
+  /** Хід автопілота. З авто split-step стрибок робить таймер вправи (під удар робота), а не автопілот. */
+  private autopilotInput(): PlayerInput {
+    const input = this.autopilot!.poll();
+    if (this.autoSplit) input.splitPressed = false;
+    return input;
   }
 
   /** Почати з чистого аркуша: прибрати волан і зачекати паузу перед наступною подачею. */

@@ -4,13 +4,16 @@ import { inSinglesCourt } from '../sim/constants';
 import type { PlayerSettings } from '../ui/settings';
 import { emptyProgress, lessonProgress, loadProgress, markLesson, nextLessonId, resetProgress, saveProgress } from '../ui/tutorialProgress';
 import { FEED_MOTION } from './drillFeeds';
-import { AIM_ZONES, LESSONS, LessonRun, type ShotAttempt, isReady, lessonAssists, lessonById, withButtons } from './lessons';
+import { AIM_ZONES, LESSONS, LessonRun, type ShotAttempt, hasDemo, isReady, lessonAssists, lessonById, lessonsFor, withButtons } from './lessons';
+import { AI_LEVELS, AiPlayer } from '../ai/aiPlayer';
+import { World } from '../sim/world';
+import { v3 } from '../sim/vec3';
 
 const tutorialSource = import.meta.glob<string>('./tutorial.ts', { query: '?raw', import: 'default', eager: true });
 
 const ready = LESSONS.filter(isReady);
-const good: ShotAttempt = { outcome: 'in', timing: 'good', power: 0.9, split: 'none', family: 'high', landing: { x: -2, y: -6 } };
-const late: ShotAttempt = { outcome: 'out', timing: 'late', power: 0.9, split: 'none', family: 'soft', landing: { x: 3, y: -1 } };
+const good: ShotAttempt = { outcome: 'in', timing: 'good', power: 0.9, split: 'none', family: 'high', landing: { x: -2, y: -6 }, shot: 'clear', lunged: false };
+const late: ShotAttempt = { outcome: 'out', timing: 'late', power: 0.9, split: 'none', family: 'soft', landing: { x: 3, y: -1 }, shot: 'drop', lunged: false };
 
 describe('S008 lessons', () => {
   it('S008-I1: lessons feed only existing robot presets and set only player assists', () => {
@@ -161,6 +164,60 @@ describe('S008 lessons', () => {
     run.goTo(2);
     expect(run.step.feeds).toEqual(['serve-high', 'serve-short']);
     expect(run.judge({ ...good, family: 'soft' })).toBe(true);
+  });
+
+  it('lesson 6 counts split-step timing; it is hidden on touch, where split-step is automatic', () => {
+    const run = new LessonRun(lessonById(6)!, false);
+    expect(['perfect', 'good', 'early', 'late', 'none'].map((split) => run.judge({ ...late, split: split as ShotAttempt['split'] }))).toEqual([true, true, false, false, false]);
+    expect(lessonsFor(true).map((l) => l.id)).not.toContain(6);
+    expect(lessonsFor(false).map((l) => l.id)).toContain(6);
+  });
+
+  it('lesson 7 counts lunges and jump smashes in the court', () => {
+    const run = new LessonRun(lessonById(7)!, false);
+    expect(run.judge({ ...good, lunged: true })).toBe(true);
+    expect(run.judge({ ...good, lunged: false })).toBe(false);
+    expect(run.judge({ ...good, lunged: true, outcome: 'net' })).toBe(false);
+    run.goTo(1);
+    expect(run.judge({ ...good, family: 'power', shot: 'smash-jump' })).toBe(true);
+    expect(run.judge({ ...good, family: 'power', shot: 'smash' })).toBe(false);
+  });
+
+  it('lesson 8 asks for block, counter-drive and lift in turn', () => {
+    const run = new LessonRun(lessonById(8)!, false);
+    (['soft', 'flat', 'high'] as const).forEach((f, i) => {
+      run.goTo(i);
+      expect(run.step.feeds).toEqual(['smash']);
+      expect(run.judge({ ...good, family: f })).toBe(true);
+      expect(run.judge({ ...good, family: f === 'soft' ? 'high' : 'soft' })).toBe(false);
+    });
+  });
+
+  it('a demo presses the button its step asks for', () => {
+    for (const l of LESSONS) for (const s of l.steps) {
+      if (!hasDemo(s) || !s.demo || !s.demo.family) continue;
+      expect(s.judge?.({ ...good, family: s.demo.family, shot: s.demo.jump ? 'smash-jump' : good.shot, lunged: true }), `${l.name}: ${s.goal}`).toBe(true);
+    }
+    expect(LESSONS.filter((l) => l.autoDemo).map((l) => l.id)).toEqual([6, 7, 8]);
+    expect(hasDemo(lessonById(1)!.steps[0])).toBe(false);
+  });
+
+  it('the AI plays as usual unless a demo forces its button', () => {
+    const seeded = () => {
+      let x = 7;
+      return () => ((x = (x * 16807) % 2147483647) / 2147483647);
+    };
+    const choose = (force: AiPlayer['force']) => {
+      const ai = new AiPlayer(new World(), 1, AI_LEVELS.hard, seeded());
+      ai.force = force;
+      return Array.from({ length: 20 }, (_, i) => (ai as unknown as { chooseShot(c: unknown): { family: string; jump: boolean } }).chooseShot(v3(0.3, 5 - i * 0.2, 2.6)));
+    };
+    const plain = choose(null);
+    expect(new Set(plain.map((c) => c.family)).size).toBeGreaterThan(1);
+    expect(choose({ family: 'soft' }).every((c) => c.family === 'soft')).toBe(true);
+    expect(choose({ family: 'power', jump: true }).every((c) => c.family === 'power' && c.jump)).toBe(true);
+    // Без примусу — ті самі рішення (і та сама послідовність випадкових чисел).
+    expect(choose(null)).toEqual(plain);
   });
 
   it('auto-return is off in every lesson: going back to the base is part of the lesson', () => {

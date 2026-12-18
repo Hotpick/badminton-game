@@ -3,7 +3,7 @@
  * Без PixiJS — логіку перевіряють тести, а малює `tutorial.ts`.
  */
 import type { PlayerSettings } from '../ui/settings';
-import type { TimingGrade } from '../sim/shots';
+import type { ShotType, TimingGrade } from '../sim/shots';
 import type { SplitGrade } from '../sim/player';
 import type { ShotFamily } from '../input/types';
 import { COURT } from '../sim/constants';
@@ -41,6 +41,16 @@ export interface ShotAttempt {
   family: ShotFamily | null;
   /** Де впав волан. */
   landing: { x: number; y: number } | null;
+  /** Який удар вийшов; null — не влучив по волану. */
+  shot: ShotType | null;
+  /** Удар з випаду. */
+  lunged: boolean;
+}
+
+/** Що показ ШІ має зробити на цьому кроці: яку кнопку натиснути, чи стрибати. */
+export interface DemoForce {
+  family?: ShotFamily;
+  jump?: boolean;
 }
 
 export interface LessonStep {
@@ -52,6 +62,8 @@ export interface LessonStep {
   markers?: { x: number; y: number }[];
   /** Зона на підлозі суперника, куди треба влучити (підсвічується). */
   zone?: Box;
+  /** Показ ШІ (S008 §2.6); false — показ тут нічого не пояснить (рух, приціл). */
+  demo?: DemoForce | false;
   /** Вдала спроба з подачею. Для кроку з позначками вдала — кожна позначка й повернення. */
   judge?: (a: ShotAttempt) => boolean;
   /** Скільки вдалих треба; `of` — серед скількох останніх спроб (без `of` — усього). */
@@ -72,6 +84,10 @@ export interface Lesson {
   /** Асисти на час уроку (S008-I2: збережені налаштування не змінюються). */
   assists: LessonAssists;
   steps: LessonStep[];
+  /** Показ ШІ сам перед першою спробою кожного кроку (уроки 6–8). */
+  autoDemo?: boolean;
+  /** Урок не має сенсу на сенсорі (split-step там завжди автоматичний) — ховаємо. */
+  noTouch?: boolean;
 }
 
 const GOOD: TimingGrade[] = ['perfect', 'good'];
@@ -158,6 +174,7 @@ export const LESSONS: Lesson[] = [
         hint: 'Кнопка обирає родину, а висота волана — сам удар. Волан високо: [high] — кліар, далеко й високо до задньої лінії.',
         feeds: ['clear-def'],
         judge: familyIn('high'),
+        demo: { family: 'high' },
         need: 3,
         goal: 'Високий у корт',
       },
@@ -165,6 +182,7 @@ export const LESSONS: Lesson[] = [
         hint: '[soft] над головою — дроп: коротко, одразу за сітку.',
         feeds: ['clear-def'],
         judge: familyIn('soft'),
+        demo: { family: 'soft' },
         need: 3,
         goal: "М'який у корт",
       },
@@ -172,6 +190,7 @@ export const LESSONS: Lesson[] = [
         hint: '[power] над головою — смеш: швидко вниз. Що довше тримаєш, то сильніше.',
         feeds: ['clear-def'],
         judge: familyIn('power'),
+        demo: { family: 'power' },
         need: 3,
         goal: 'Сильний у корт',
       },
@@ -179,6 +198,7 @@ export const LESSONS: Lesson[] = [
         hint: 'Волан летить пласко, на рівні плеча. [flat] — драйв: пласко й швидко у відповідь.',
         feeds: ['drive'],
         judge: familyIn('flat'),
+        demo: { family: 'flat' },
         need: 3,
         goal: 'Плаский у корт',
       },
@@ -196,6 +216,7 @@ export const LESSONS: Lesson[] = [
         feeds: ['clear-def'],
         zone: AIM_ZONES.leftDeep,
         judge: landedIn(AIM_ZONES.leftDeep),
+        demo: false,
         need: 2,
         goal: 'у зону',
       },
@@ -204,6 +225,7 @@ export const LESSONS: Lesson[] = [
         feeds: ['clear-def'],
         zone: AIM_ZONES.rightDeep,
         judge: landedIn(AIM_ZONES.rightDeep),
+        demo: false,
         need: 2,
         goal: 'у зону',
       },
@@ -212,6 +234,7 @@ export const LESSONS: Lesson[] = [
         feeds: ['clear-def'],
         zone: AIM_ZONES.short,
         judge: landedIn(AIM_ZONES.short),
+        demo: false,
         need: 2,
         goal: 'у зону',
       },
@@ -229,6 +252,7 @@ export const LESSONS: Lesson[] = [
         feeds: 'serve',
         zone: RECEIVE_BOX,
         judge: serveIn('high'),
+        demo: { family: 'high' },
         need: 3,
         goal: 'висока в поле',
       },
@@ -237,6 +261,7 @@ export const LESSONS: Lesson[] = [
         feeds: 'serve',
         zone: RECEIVE_BOX,
         judge: serveIn('soft'),
+        demo: { family: 'soft' },
         need: 3,
         goal: 'коротка в поле',
       },
@@ -249,9 +274,86 @@ export const LESSONS: Lesson[] = [
       },
     ],
   },
-  { id: 6, name: 'Split-step', group: 'advanced', summary: 'Стрибок у момент удару суперника — і перший крок швидший.', assists: ADVANCED, steps: [] },
-  { id: 7, name: 'Досяжність', group: 'advanced', summary: 'Випад до далекого волана і jump smash.', assists: ADVANCED, steps: [] },
-  { id: 8, name: 'Захист', group: 'advanced', summary: 'Під смешем: блок, контрдрайв, лифт.', assists: ADVANCED, steps: [] },
+  {
+    id: 6,
+    name: 'Split-step',
+    group: 'advanced',
+    summary: 'Стрибок у момент удару суперника — і перший крок швидший.',
+    assists: ADVANCED,
+    autoDemo: true,
+    noTouch: true,
+    steps: [
+      {
+        hint: 'Натисни [split], коли робот б\'є по волану. Приземлишся «завантаженим» і рушиш швидше. Оцінка — за моментом приземлення.',
+        feeds: ['clear-def', 'clear-att', 'drop-slow', 'drop-fast', 'net', 'lift', 'drive'],
+        judge: (a) => a.split === 'perfect' || a.split === 'good',
+        demo: {},
+        need: 5,
+        of: 8,
+        goal: 'split-step Good+',
+      },
+    ],
+  },
+  {
+    id: 7,
+    name: 'Досяжність',
+    group: 'advanced',
+    summary: 'Випад до далекого волана і jump smash.',
+    assists: ADVANCED,
+    autoDemo: true,
+    steps: [
+      {
+        hint: 'Волан падає далеко попереду? Просто тисни удар ([soft] чи [high]) — гравець сам зробить випад.',
+        feeds: ['drop-slow', 'net'],
+        judge: (a) => a.lunged && a.outcome === 'in',
+        demo: {},
+        need: 4,
+        goal: 'з випаду в корт',
+      },
+      {
+        hint: '[jump], а в повітрі [power] — jump smash. Стрибай, коли волан майже над тобою.',
+        feeds: ['clear-def'],
+        judge: (a) => a.shot === 'smash-jump' && a.outcome === 'in',
+        demo: { family: 'power', jump: true },
+        need: 3,
+        goal: 'jump smash у корт',
+      },
+    ],
+  },
+  {
+    id: 8,
+    name: 'Захист',
+    group: 'advanced',
+    summary: 'Під смешем: блок, контрдрайв, лифт.',
+    assists: ADVANCED,
+    autoDemo: true,
+    steps: [
+      {
+        hint: 'Робот смешить. [soft] — блок: коротко під сітку. Затисни заздалегідь — вікно таймінгу ширше.',
+        feeds: ['smash'],
+        judge: familyIn('soft'),
+        demo: { family: 'soft' },
+        need: 3,
+        goal: 'блок у корт',
+      },
+      {
+        hint: '[flat] — контрдрайв: пласко й швидко у відповідь. Окупається лише з точним таймінгом.',
+        feeds: ['smash'],
+        judge: familyIn('flat'),
+        demo: { family: 'flat' },
+        need: 3,
+        goal: 'контрдрайв у корт',
+      },
+      {
+        hint: '[high] — лифт: високо назад, щоб устигнути повернутися на базу.',
+        feeds: ['smash'],
+        judge: familyIn('high'),
+        demo: { family: 'high' },
+        need: 3,
+        goal: 'лифт у корт',
+      },
+    ],
+  },
   { id: 9, name: 'Slice й обман', group: 'advanced', summary: 'Slice-дроп і затримка контакту.', assists: ADVANCED, steps: [] },
   { id: 10, name: 'Позиційна гра', group: 'advanced', summary: 'Повертайся на базу — і встигатимеш до кожного волана.', assists: ADVANCED, steps: [] },
   { id: 11, name: 'Фінал', group: 'advanced', summary: 'Справжній розіграш проти найслабшого AI.', assists: { autoTiming: false, autoReturn: false, autoSplit: false }, steps: [] },
@@ -261,6 +363,12 @@ export const LESSONS: Lesson[] = [
 export const isReady = (l: Lesson): boolean => l.steps.length > 0;
 
 export const lessonById = (id: number): Lesson | undefined => LESSONS.find((l) => l.id === id);
+
+/** Уроки, які є на цьому пристрої (на сенсорі без split-step). */
+export const lessonsFor = (touch: boolean): Lesson[] => LESSONS.filter((l) => !(touch && l.noTouch));
+
+/** Чи можна показати крок: робот подає чи гравець подає, і крок не вимикає показ. */
+export const hasDemo = (s: LessonStep): boolean => s.feeds !== null && s.demo !== false;
 
 /**
  * Асисти, з якими йде урок. Нова копія: налаштування гравця не чіпаємо (S008-I2).

@@ -331,6 +331,11 @@ Only Medium and Hard use jump smash, slice and deception (Hard does so 15–30% 
   (3 in-court shots per button; judged by `ContactEvent.family`), 4 Aim (2 landings in each of three
   floor zones: left deep, right deep, short), 5 Serve and receive (3 high and 3 short serves diagonally
   into the receiving box, then return 3 robot serves). After lesson 5 the menu offers an easy match once.
+  6 Split-step (Good+ on 5 of the last 8; hidden on touch), 7 Reach (4 returns from a lunge, then 3 jump
+  smashes in the court), 8 Defence (3 blocks, 3 counter-drives, 3 lifts against smashes).
+  An AI demo (Hard `AiPlayer` at 0.5×, 3 feeds, buttons highlighted) plays a step for the player: on its
+  own before the first try of each step in lessons 6–8, otherwise from the pause menu. Any button stops it,
+  and demo shots never count.
 - **Training** (`src/modes/hitDrill.ts`): a robot feeds and you return. Drills: mixed, rear, front,
   defence, serve (switch with F). The assist toggles and the reach-zone view are there too.
   This is the only place where split-step timing is graded.

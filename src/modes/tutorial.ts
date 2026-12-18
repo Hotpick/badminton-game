@@ -2,12 +2,18 @@ import type { Graphics } from 'pixi.js';
 import { COLORS, groundCircle, groundQuad } from '../render/view';
 import { toast } from '../ui/toast';
 import { type TutorialProgress, markLesson, saveProgress } from '../ui/tutorialProgress';
+import { AI_LEVELS, AiPlayer } from '../ai/aiPlayer';
+import { SHOT_FAMILIES } from '../input/types';
 import { HitDrill, type FeedResult } from './hitDrill';
-import { type Device, type Lesson, LessonRun, lessonAssists, withButtons } from './lessons';
+import { type Device, type Lesson, LessonRun, hasDemo, lessonAssists, withButtons } from './lessons';
 import { Mode, TouchAction } from './mode';
 
 /** Позначку чи базу вважаємо досягнутою ближче за це (м). */
 const REACH = { marker: 0.45, base: 0.5 };
+/** Показ ШІ (S008 §2.6): скільки подач і як довго світиться натиснутий split-step (с). */
+const DEMO = { feeds: 3, flash: 0.35 };
+/** Клавіші, що не переривають показ: пауза, меню, сповільнення. */
+const DEMO_KEEP = new Set(['Escape', 'KeyM', 'KeyP', 'KeyT']);
 
 export interface TutorialOptions {
   lesson: Lesson;
@@ -39,8 +45,19 @@ export class Tutorial implements Mode {
   private marker = 0;
   private toBase = false;
   private onChange: () => void = () => {};
+  /** Показ ШІ: скільки подач ще показати; яким крокам уже показували самі. */
+  private demoLeft = 0;
+  private readonly demoShown = new Set<number>();
+  /** Показ іде вдвічі повільніше: кожен другий крок пропускаємо. */
+  private demoTick = false;
+  private demoKeys = '';
+  private splitFlashUntil = 0;
   private readonly onKeyDown = (e: KeyboardEvent) => {
     if (e.code !== 'Escape' && e.code !== 'KeyM') this.setDevice('kb');
+    if (this.drill.autopilot && !DEMO_KEEP.has(e.code)) this.stopDemo();
+  };
+  private readonly onPointerDown = () => {
+    if (this.drill.autopilot && this.device === 'touch') this.stopDemo();
   };
 
   constructor(private readonly opts: TutorialOptions) {
@@ -48,10 +65,7 @@ export class Tutorial implements Mode {
     this.title = practice ? `Практика · ${lesson.name}` : `Урок ${lesson.id} · ${lesson.name}`;
     this.run = new LessonRun(lesson, practice);
     this.drill = new HitDrill(undefined, touch);
-    const a = lessonAssists(lesson, !!touch);
-    this.drill.world.assist[0].autoTiming = a.autoTiming;
-    this.drill.world.assist[0].autoReturn = a.autoReturn;
-    this.drill.autoSplit = a.autoSplit;
+    this.applyAssists();
     this.drill.timingLesson = lesson.id === 2;
     this.drill.onResult = (r) => this.onResult(r);
     this.drill.extraOverlay = (g) => this.drawMarkers(g);
@@ -60,7 +74,70 @@ export class Tutorial implements Mode {
     this.hud.id = 'lesson';
     document.getElementById('stage')!.appendChild(this.hud);
     window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('pointerdown', this.onPointerDown);
     this.applyStep();
+  }
+
+  /** Асисти уроку — у світ тренування, не в налаштування (S008-I2). Показ ШІ їх вимикає, тож після нього — знову. */
+  private applyAssists(): void {
+    const a = lessonAssists(this.run.lesson, !!this.drill.usesTouch());
+    this.drill.world.assist[0].autoTiming = a.autoTiming;
+    this.drill.world.assist[0].autoReturn = a.autoReturn;
+    this.drill.autoSplit = a.autoSplit;
+  }
+
+  // ---------- Показ ШІ ----------
+
+  get demoing(): boolean {
+    return !!this.drill.autopilot || this.drill.demo;
+  }
+
+  /** Показати крок: ШІ («Важкий») грає за гравця кілька подач, удвічі повільніше. */
+  startDemo(): void {
+    if (this.run.done || !hasDemo(this.run.step)) return;
+    if (this.drill.timingLesson) {
+      // Урок 2 має власний показ із відліком до відпуску.
+      this.drill.demo = true;
+    } else {
+      const ai = new AiPlayer(this.drill.world, 1, AI_LEVELS.hard);
+      const force = this.run.step.demo;
+      ai.force = force ? { ...force } : null;
+      this.drill.autopilot = ai;
+      // ШІ стрибає під уявний розіграш, а робот б'є за таймером тренування — тож split-step показу
+      // робить таймер, рівно під удар робота (як і має виглядати Perfect).
+      this.drill.autoSplit = true;
+      this.demoLeft = DEMO.feeds;
+    }
+    this.drill.restart();
+    this.renderHud();
+    this.onChange();
+  }
+
+  stopDemo(): void {
+    if (!this.demoing) return;
+    this.drill.autopilot = null;
+    this.drill.demo = false;
+    this.demoKeys = '';
+    this.applyAssists();
+    this.drill.restart();
+    this.renderHud();
+    this.onChange();
+  }
+
+  /** Які кнопки зараз «натискає» ШІ — підсвічуємо в підказці. */
+  private updateDemoKeys(): void {
+    const i = this.drill.lastInput;
+    if (!this.drill.autopilot || !i) return;
+    if (i.splitPressed) this.splitFlashUntil = this.drill.world.time + DEMO.flash;
+    const keys = [
+      Math.hypot(i.move.x, i.move.y) > 0.15 ? '[move]' : '',
+      ...SHOT_FAMILIES.filter((f) => i.shot[f] || i.shotPressed === f).map((f) => `[${f}]`),
+      this.drill.world.time < this.splitFlashUntil || this.drill.world.players[0].mode === 'split' ? '[split]' : '',
+      i.explosive || i.explosivePressed ? '[jump]' : '',
+    ].filter(Boolean).join(' ');
+    if (keys === this.demoKeys) return;
+    this.demoKeys = keys;
+    this.renderHud();
   }
 
   get layer() {
@@ -86,16 +163,31 @@ export class Tutorial implements Mode {
   /** Новий крок (чи той самий заново): подачі, позначки, чистий корт. */
   private applyStep(): void {
     this.drill.demo = false;
+    if (this.drill.autopilot) {
+      this.drill.autopilot = null;
+      this.applyAssists();
+    }
     this.drill.feeds = this.run.done ? null : this.run.step.feeds;
     this.marker = 0;
     this.toBase = false;
     this.drill.restart();
     this.renderHud();
     this.onChange();
+    // Уроки 6–8: перед першою спробою кожного кроку показ іде сам (лише в уроці, не в практиці).
+    const r = this.run;
+    if (!r.practice && !r.done && r.lesson.autoDemo && !this.demoShown.has(r.stepIndex) && hasDemo(r.step)) {
+      this.demoShown.add(r.stepIndex);
+      this.startDemo();
+    }
   }
 
   step(): void {
+    if (this.drill.autopilot) {
+      this.demoTick = !this.demoTick;
+      if (this.demoTick) return;
+    }
     this.drill.step();
+    this.updateDemoKeys();
     const cue = this.hud.querySelector('.cue');
     if (cue) {
       const left = this.drill.timeLeft;
@@ -110,7 +202,12 @@ export class Tutorial implements Mode {
       const label = swing ? msg + ' · сила ' + Math.round(swing.power * 100) + '%' : msg;
       if (cue.textContent !== label) cue.textContent = label;
     }
-    if (this.device !== 'touch' && navigator.getGamepads?.().some((p) => p && (p.buttons.some((b) => b.pressed) || p.axes.some((x) => Math.abs(x) > 0.5)))) this.setDevice('pad');
+    if (this.device !== 'touch' && navigator.getGamepads?.().some((p) => p && (p.buttons.some((b) => b.pressed) || p.axes.some((x) => Math.abs(x) > 0.5)))) {
+      this.setDevice('pad');
+      // Будь-яка кнопка геймпада, крім Start/Select, перериває показ.
+      const pads = navigator.getGamepads?.() ?? [];
+      if (this.drill.autopilot && pads.some((p) => p && p.buttons.some((b, k) => b.pressed && k !== 8 && k !== 9))) this.stopDemo();
+    }
     this.stepMarkers();
   }
 
@@ -133,6 +230,13 @@ export class Tutorial implements Mode {
 
   private onResult(r: FeedResult): void {
     const c = r.contact;
+    if (this.drill.autopilot) {
+      // Спроба показу не зараховується (S008-I3).
+      this.run.record(true, { slow: true });
+      if (--this.demoLeft <= 0) this.stopDemo();
+      else this.renderHud();
+      return;
+    }
     if (this.drill.demo) {
       this.drill.demo = false;
       this.renderHud();
@@ -145,6 +249,8 @@ export class Tutorial implements Mode {
       split: r.split,
       family: c?.family ?? null,
       landing: r.landing,
+      shot: c?.shot ?? null,
+      lunged: r.lunged,
     });
     this.count(ok, r.outcome === 'in');
   }
@@ -225,6 +331,12 @@ export class Tutorial implements Mode {
     return `${r.step.goal}: <b>${r.have} / ${r.step.need}</b>${of}`;
   }
 
+  private demoLine(): string {
+    const keys = this.demoKeys ? withButtons(this.demoKeys, this.device, (b) => `<kbd class="on">${b}</kbd>`) : '—';
+    const stop = this.device === 'touch' ? 'торкнись екрана' : 'будь-яка кнопка';
+    return `<span class="warn">Показ ШІ · 0.5× · без заліку</span> · ${stop} — спробувати самому<br>Натискає: ${keys}`;
+  }
+
   private renderHud(): void {
     const r = this.run;
     const steps = r.lesson.steps.length;
@@ -232,7 +344,7 @@ export class Tutorial implements Mode {
     this.hud.innerHTML = `
       <div class="t">${this.title}${where ? ` <span class="sub">· ${where}</span>` : ''}</div>
       <div class="h">${this.hint()}</div>
-      <div class="c">${this.drill.demo ? 'Показ ШІ · без заліку' : this.counter()}</div>`;
+      <div class="c">${this.drill.demo ? 'Показ ШІ · без заліку' : this.drill.autopilot ? this.demoLine() : this.counter()}</div>`;
     if (this.drill.timingLesson && !r.done) {
       const last = this.drill.last?.contact;
       this.hud.insertAdjacentHTML('beforeend', `
@@ -266,6 +378,7 @@ export class Tutorial implements Mode {
     const steps = this.run.lesson.steps.length;
     return [
       { label: 'Почати крок заново', run: () => this.restartStep(), resume: true },
+      ...(!this.run.done && hasDemo(this.run.step) ? [{ label: 'Показати (ШІ)', run: () => this.startDemo(), resume: true }] : []),
       ...(this.run.practice && steps > 1 ? [{ label: `Крок ${this.run.stepIndex + 1}/${steps} → наступний`, run: () => this.nextStep(), resume: true }] : []),
       // resume: інакше пауза знову з'явиться поверх меню.
       { label: 'До списку уроків', run: () => this.opts.onExitToList(), resume: true },
@@ -298,6 +411,7 @@ export class Tutorial implements Mode {
       <ul class="keys">
         ${r.practice && r.lesson.steps.length > 1 ? '<li><kbd>F</kbd> інший крок</li>' : ''}
         <li><kbd>R</kbd> почати крок заново</li>
+        ${hasDemo(r.step ?? r.lesson.steps[0]) ? '<li><kbd>Esc</kbd> → «Показати»: ШІ зіграє крок за тебе</li>' : ''}
         <li><kbd>Esc</kbd> пауза: там же — до списку уроків</li>
         <li><kbd>V</kbd> зона досяжності</li>
       </ul>`;
@@ -319,6 +433,7 @@ export class Tutorial implements Mode {
 
   dispose(): void {
     window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('pointerdown', this.onPointerDown);
     this.hud.remove();
   }
 }

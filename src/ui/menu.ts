@@ -3,7 +3,7 @@ import { SCORING, ScoringSystem } from '../sim/rules';
 import { athleteRendering } from '../render/athleteRendering';
 import { IS_TOUCH, connectedPads, touchControlsOn } from './device';
 import { PlayerSettings, Settings, loadSettings, saveSettings } from './settings';
-import { LESSONS, type Lesson, isReady, lessonById } from '../modes/lessons';
+import { LESSONS, type Lesson, isReady, lessonById, lessonsFor } from '../modes/lessons';
 import { lessonProgress, loadProgress, nextLessonId, resetProgress, saveProgress } from './tutorialProgress';
 
 export type MenuChoice =
@@ -264,8 +264,13 @@ export class Menu {
     return `${STATUS_MARK[lessonProgress(this.progress, l.id).status]} ${l.id}. ${l.name}`;
   }
 
+  /** Уроки цього пристрою: на сенсорі без split-step (там він завжди автоматичний). */
+  private lessons(): Lesson[] {
+    return lessonsFor(touchControlsOn(this.settings));
+  }
+
   private nextLesson(): Lesson | undefined {
-    const id = nextLessonId(this.progress, LESSONS.map((l) => l.id));
+    const id = nextLessonId(this.progress, this.lessons().map((l) => l.id));
     return id === null ? undefined : lessonById(id);
   }
 
@@ -290,9 +295,9 @@ export class Menu {
     return [
       cont,
       { kind: 'head', label: 'Основи' },
-      ...LESSONS.filter((l) => l.group === 'basics').map(lesson),
+      ...this.lessons().filter((l) => l.group === 'basics').map(lesson),
       { kind: 'head', label: 'Просунуті' },
-      ...LESSONS.filter((l) => l.group === 'advanced').map(lesson),
+      ...this.lessons().filter((l) => l.group === 'advanced').map(lesson),
       { kind: 'action', label: 'Скинути прогрес', sub: true, hint: 'Почати курс спочатку', act: () => this.go('reset') },
       this.backItem(),
     ];

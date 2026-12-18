@@ -144,6 +144,11 @@ export class AiPlayer implements Controller {
   private splitAt: number | null = null;
   private splitDone = false;
   private lastLaunch = -1;
+  /**
+   * Показ у навчанні (S008): яку кнопку натиснути і чи стрибати на смеш. null — звичайна гра;
+   * тоді вибір і послідовність випадкових чисел ті самі, що без цього поля.
+   */
+  force: { family?: ShotFamily; jump?: boolean } | null = null;
 
   constructor(
     private readonly world: World,
@@ -302,7 +307,7 @@ export class AiPlayer implements Controller {
     if (!this.holding && !me.swing && this.serveWait > this.serveDelay) {
       const r = this.rand();
       const hard = this.level.tactics;
-      const fam: ShotFamily = r < 0.62 ? 'soft' : r < 0.62 + 0.38 * (1 - 0.3 * hard) ? 'high' : 'power';
+      const fam: ShotFamily = this.force?.family ?? (r < 0.62 ? 'soft' : r < 0.62 + 0.38 * (1 - 0.3 * hard) ? 'high' : 'power');
       this.holding = fam;
       input.shotPressed = fam;
       this.plan = null;
@@ -533,6 +538,7 @@ export class AiPlayer implements Controller {
         break;
       }
     }
+    if (this.force?.family) family = this.force.family;
 
     let power = 0.8;
     let depth = 0;
@@ -564,8 +570,12 @@ export class AiPlayer implements Controller {
       slice: overheadDrop && r() < L.slice,
       deception,
       showX: smash && deception ? fakeX : aimX,
-      jump: family === 'power' && stroke === 'overhead' && contact.z >= 2.3 && zone !== 'rear' && r() < L.jumpSmash,
+      jump: this.jumpFor(family === 'power' && stroke === 'overhead' && contact.z >= 2.3 && zone !== 'rear' && r() < L.jumpSmash),
     };
+  }
+
+  private jumpFor(chosen: boolean): boolean {
+    return this.force?.jump ?? chosen;
   }
 
   /** Приціл у координатах стіка (екран): x — світовий x, y — до/від камери. */
